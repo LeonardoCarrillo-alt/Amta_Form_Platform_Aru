@@ -1,9 +1,12 @@
 # Aru — Diseño técnico
 
-**Versión:** 1.0  
-**Fuente:** PRD Aru v1.0 + README del repositorio  
+**Versión:** 1.3  
+**Versiones anteriores:** v1.2  
+**Fuente:** PRD Aru v1.3 (`PRD.md`) · `specs/requirements.md` v1.3  
 **Región:** us-east-2 (Ohio)  
-**Cuenta AWS:** Paper A Dev
+**Cuenta AWS:** Paper A Dev  
+**Runtime:** Node.js 26.x (`nodejs26.x`) — Active LTS a diciembre de 2026.  
+**Cambios respecto a v1.2:** 15 correcciones técnicas documentadas en `specs/audit.md`.
 
 ---
 
@@ -25,235 +28,419 @@
 
 ## 1. Arquitectura general
 
-Aru usa una **arquitectura serverless en AWS**. No hay servidores que administrar; la escala es automática y el costo sigue el uso real.
-
 ```
 Navegador (React SPA)
-        │
         │  HTTPS
         ▼
-AWS Amplify Hosting  ←── GitHub / deploy manual con SAM
-        │
-        │  Tokens JWT (Cognito)
+AWS Amplify Hosting   ← configurado por separado; NO es un recurso SAM
+        │               Variables de entorno = outputs del stack SAM
+        │  JWT (Cognito)
         ▼
 Amazon API Gateway (HTTP API)
-        │
         │  Autorizador JWT nativo
         ▼
-AWS Lambda (Node.js 22.x + TypeScript)
-   ├── batches          → DynamoDB (Lotes, Lexico_Base)
-   ├── responses        → DynamoDB (Respuestas)
-   ├── upload-url       → S3 (presigned PUT)
-   ├── lexicon          → DynamoDB (Lexico_Base)
-   ├── reviews          → DynamoDB (Revisiones, Respuestas)
-   ├── metrics          → DynamoDB (lectura agregada)
-   └── export           → DynamoDB + S3 (presigned GET)
+AWS Lambda (Node.js 26.x + TypeScript)
+   ├── me             → DynamoDB: Usuarios
+   ├── batches        → DynamoDB: Lotes, Lexico_Base, Asignaciones, Usuarios
+   ├── responses      → DynamoDB: Respuestas, Lotes, Asignaciones,
+   │                              Usuarios, Idempotency, Lexico_Base
+   │                  → S3: HeadObject para validar audio
+   ├── upload-url     → S3: presigned POST (CreatePresignedPost)
+   ├── lexicon        → DynamoDB: Lexico_Base
+   ├── reviews        → DynamoDB: Revisiones, Respuestas, Lexico_Base, Usuarios
+   │                  → S3: presigned GET para audio
+   ├── metrics        → DynamoDB: Respuestas (GSI)
+   ├── export         → DynamoDB: Respuestas (GSI)
+   │                  → S3: escribe archivo, presigned GET
+   │                  → SQS: recibe trabajos de exportación
+   ├── users          → DynamoDB: Usuarios
+   └── batch-cleanup  → DynamoDB: Lotes (GSI), Asignaciones, Lexico_Base
+                        invocado por EventBridge
         │
-        ├── Amazon DynamoDB (5 tablas, modo bajo demanda)
-        └── Amazon S3 (bucket privado, cifrado SSE-S3)
+        ├── Amazon DynamoDB (7 tablas, PAY_PER_REQUEST)
+        └── Amazon S3 (bucket privado, SSE-S3)
 
 Amazon Cognito
-   ├── User Pool (Google OAuth)
+   ├── User Pool + Hosted UI + Google IdP
    └── Grupos: Admins | Reviewers | Collaborators
+
+Amazon SQS
+   └── ExportQueue (+ DLQ) → export Lambda
 ```
 
-**Decisión de alojamiento del frontend:** el PRD menciona AWS Amplify Hosting o S3 + CloudFront. El repositorio ya usa Vite + React. Se propone **AWS Amplify Hosting** por su integración directa con SAM y el soporte nativo de HTTPS. *(Decisión pendiente: confirmar con Sebastián antes de la Entrega 1.)*
+**Alojamiento del frontend:** Amplify Hosting se configura una vez apuntando a la rama `main`. Los outputs SAM (`ApiBaseUrl`, `UserPoolId`, `UserPoolClientId`, `CognitoHostedUIDomain`) se copian como variables de entorno en Amplify mediante el script `scripts/load-env.sh`. *(DP-12: Amplify es la opción preferida; SC confirma formalmente.)*
 
 ---
 
 ## 2. Componentes y contratos de integración
 
-Esta sección define qué produce cada componente, qué consume y cuál es el contrato que permite trabajo en paralelo.
-
 ### 2.1 Amazon Cognito
 
-**Responsable:** Sebastián Chacón  
-**Produce:**
-- Token JWT con claims: `sub`, `email`, `cognito:groups`
-- Grupos: `Admins`, `Reviewers`, `Collaborators`
+**Responsable:** Sebastián Chacón
 
-**Contrato con frontend:** el frontend usa `@aws-amplify/auth` para iniciar sesión con Google y obtener el token JWT. Lo incluye como header `Authorization: Bearer <token>` en cada petición a la API.
+**Recursos SAM requeridos:**
+- `AruUserPool` — User Pool con Google como IdP externo, contraseña no requerida.
+- `AruUserPoolDomain` — dominio del Hosted UI (ej. `aru-prod.auth.us-east-2.amazoncognito.com`).
+- `AruGoogleIdP` — `AWS::Cognito::UserPoolIdentityProvider` con `ProviderType: Google`.
+- `AruUserPoolClient` — sin `client_secret` (SPA pública), `AllowedOAuthFlows: code`, `CallbackURLs`, `LogoutURLs`, scopes `openid email profile`.
+- `AdminsGroup`, `ReviewersGroup`, `CollaboratorsGroup` — `AWS::Cognito::UserPoolGroup`.
 
-**Contrato con backend:** cada Lambda extrae `cognito:groups` del token validado por API Gateway. Si el grupo no coincide con el requerido, la Lambda retorna `403 Forbidden`.
+**Flujo de asignación de grupo inicial:**
+1. El usuario inicia sesión con Google por primera vez.
+2. `GET /me` lo busca por `cognito_sub` en el GSI de `Usuarios`. Si no existe, lo crea con `grupo: "Collaborators"`.
+3. La Lambda `me` llama a `cognito-idp:AdminAddUserToGroup` para añadir al usuario al grupo `Collaborators` en Cognito.
+4. El token del usuario no incluye el grupo en la primera petición; el frontend llama a `Auth.currentAuthenticatedUser({ bypassCache: true })` para forzar la renovación del token antes de continuar.
+5. Los grupos `Admins` y `Reviewers` se asignan exclusivamente mediante un procedimiento administrativo manual (`aws cognito-idp admin-add-user-to-group`) o desde la consola AWS. Ningún usuario puede asignarse a sí mismo privilegios administrativos.
 
-**Parámetros que el frontend necesita (outputs del stack SAM):**
+**Secreto de Google OAuth:** se guarda en AWS SSM Parameter Store como `SecureString` bajo la ruta `/aru/google/client_secret`. El recurso `AruGoogleIdP` en SAM **no** puede referenciar este secreto directamente con `!Sub '{{resolve:ssm-secure:...}}'` porque la propiedad `ProviderDetails` de `AWS::Cognito::UserPoolIdentityProvider` no soporta referencias SSM seguras en CloudFormation. La estrategia es:
+- El stack SAM crea el recurso `AruGoogleIdP` con un placeholder en `ProviderDetails`.
+- Un script post-despliegue `scripts/configure-google-idp.sh` lee el secreto de SSM y actualiza el Identity Provider usando `aws cognito-idp update-identity-provider`. Ver tarea T1.1b.
+
+**Contrato con frontend:**
+- `@aws-amplify/auth` v6: `signInWithRedirect()` → Cognito Hosted UI → Google OAuth → callback → token JWT.
+- El token incluye `cognito:groups` como claim. Se usa en cada petición a la API: `Authorization: Bearer <token>`.
+- `signOut()` invalida la sesión local y redirige al Hosted UI para logout global.
+
+**Contrato con backend:**
+- API Gateway valida firma y expiración del token antes de invocar cualquier Lambda.
+- Cada Lambda extrae `cognito:groups` de `event.requestContext.authorizer.jwt.claims["cognito:groups"]`. Si el grupo no coincide con el requerido, retorna 403.
+
+**Outputs SAM:**
 - `UserPoolId`
 - `UserPoolClientId`
-- `IdentityPoolId` (si se usa para S3 directo)
-- URL del hosted UI de Cognito
+- `CognitoHostedUIDomain`
+
+---
 
 ### 2.2 API Gateway (HTTP API)
 
-**Responsable:** Sebastián Chacón (infraestructura) / Leonardo Carrillo (rutas de negocio)  
-**Produce:** endpoints REST con autorizador JWT nativo de Cognito  
-**Contrato con frontend:**
-- Base URL exportada como output SAM: `ApiBaseUrl`
-- Todas las rutas requieren `Authorization: Bearer <token>`
-- Respuestas en JSON con estructura estándar:
-  ```json
-  { "data": { ... } }          // éxito
-  { "error": "mensaje" }       // error de negocio
-  ```
-- Códigos HTTP: 200 OK, 201 Created, 400 Bad Request, 403 Forbidden, 404 Not Found, 409 Conflict, 500 Internal Server Error
+**Responsable:** Sebastián Chacón (infraestructura) / Leonardo Carrillo (implementación de rutas)
 
-**CORS:** habilitado para el origen del frontend (Amplify URL), con headers `Authorization` y `Content-Type`.
+**CORS:** Dos configuraciones según entorno:
+- Desarrollo: `AllowOrigins: ["http://localhost:5173"]`
+- Producción: `AllowOrigins: ["https://<amplify-domain>"]` — el dominio exacto se inyecta como parámetro SAM en el despliegue.
+
+`AllowHeaders: Authorization, Content-Type, Idempotency-Key`  
+`AllowMethods: GET, POST, PUT, DELETE`  
+`MaxAge: 300`
+
+**Formato de respuesta estándar:**
+- Éxito: `{ "data": { ... } }`
+- Error: `{ "error": "mensaje legible", "code": "codigo_maquina" }`
+- Códigos HTTP: 200, 201, 202, 204, 400, 403, 404, 409, 500
+
+**Output SAM:** `ApiBaseUrl`
+
+---
 
 ### 2.3 AWS Lambda
 
-**Responsable:** Leonardo Carrillo  
-**Cada función sigue esta estructura interna:**
+**Responsable:** Leonardo Carrillo
+
+**Runtime:** `nodejs26.x`. Empaquetado con `esbuild` (un bundle minificado por función).
+
+**Estructura interna de cada función:**
 ```
-handler.ts       ← recibe el evento API Gateway, extrae body/params
-validator.ts     ← valida y parsea la entrada
-service.ts       ← lógica de negocio
+handler.ts       ← extrae body/params del evento, llama al servicio
+validator.ts     ← valida y parsea con zod
+service.ts       ← lógica de negocio pura
 repository.ts    ← acceso a DynamoDB y S3
 ```
 
-**Contrato con infraestructura:** cada función necesita variables de entorno inyectadas por SAM:
-- `TABLE_LEXICO`, `TABLE_USUARIOS`, `TABLE_LOTES`, `TABLE_RESPUESTAS`, `TABLE_REVISIONES`
+**Variables de entorno inyectadas por SAM:**
+- `TABLE_LEXICO`, `TABLE_USUARIOS`, `TABLE_LOTES`, `TABLE_RESPUESTAS`
+- `TABLE_REVISIONES`, `TABLE_ASIGNACIONES`, `TABLE_IDEMPOTENCY`
 - `AUDIO_BUCKET_NAME`
-- `AUDIO_PRESIGNED_URL_TTL_SECONDS` (default: 900)
+- `AUDIO_PRESIGNED_TTL_SECONDS` (default: 900)
 - `BATCH_EXPIRY_HOURS` (default: 72)
-- `COGNITO_USER_POOL_ID`
+- `EXPORT_QUEUE_URL`
+- `N_MAX` (default: 5, DP-3)
+- `ENVIRONMENT` (`dev` | `prod`)
+
+---
 
 ### 2.4 Amazon DynamoDB
 
-**Responsable:** Leonardo Carrillo (diseño de acceso) / Sebastián Chacón (creación del recurso SAM)  
-**Modo:** bajo demanda (PAY_PER_REQUEST)  
-**Tablas:** ver sección 3.
+**Responsable:** Leonardo Carrillo (patrones de acceso) / Sebastián Chacón (recursos SAM)  
+**Modo:** PAY_PER_REQUEST en todas las tablas. Ver sección 3.
+
+---
 
 ### 2.5 Amazon S3
 
 **Responsable:** Sebastián Chacón  
-**Bucket:** `aru-audio-{env}` (ej. `aru-audio-prod`)  
-**Contrato con frontend:** el frontend llama a `POST /audio-upload-url` y recibe una presigned PUT URL. Sube el archivo directamente desde el navegador con `Content-Type: audio/webm` o `audio/mp4`. El frontend **nunca** envía el archivo al API Gateway.
+**Bucket:** `aru-audio-<account-id>-<env>` — el sufijo de Account ID garantiza unicidad global.
 
-**Contrato con backend:** la Lambda de `upload-url` genera la URL con `PutObject` y TTL ≤ 15 minutos. El campo `audio_key` que se guarda en DynamoDB sigue el patrón: `audios/{speaker_uuid}/{respuesta_id}.{ext}`.
+**Convención de nombres de objetos:**
+- Audio principal: `audios/{speaker_uuid}/{respuesta_id}.{webm|mp4}`
+- Audio de variante: `audios/{speaker_uuid}/{respuesta_id}_v{n}.{webm|mp4}`
+- Exportaciones activas: `exports/{job_id}.{csv|jsonl}`
+- Estado de trabajos de exportación: `exports/jobs/{job_id}.json`
 
-**Configuración:**
-- Acceso público: bloqueado
-- Cifrado: SSE-S3
-- CORS en el bucket: permitir PUT desde el origen del frontend
+**Flujo de subida de audio — presigned POST:**
 
-### 2.6 Frontend (React SPA)
+> La clave `respuesta_id` es generada por el **frontend** antes de solicitar la URL firmada. El mismo UUID se usa en `POST /audio-upload-url`, en la clave S3 y en `POST /responses`.
 
-**Responsable:** Joaquin Bermejo  
+1. Frontend genera un UUID v4 como `respuesta_id` y lo persiste en `localStorage`.
+2. Frontend llama a `POST /audio-upload-url` con `{ respuesta_id, lote_id, palabra_id, content_type, variante_index }`.
+3. Lambda `upload-url` valida los parámetros: verifica que el `lote_id` pertenece al usuario, que el `palabra_id` está en el lote, y que el `content_type` es `audio/webm` o `audio/mp4`. El `speaker_uuid` lo extrae del token, nunca del body.
+4. Lambda genera una presigned POST mediante `CreatePresignedPost` con:
+   - `Key`: `audios/{speaker_uuid}/{respuesta_id}.{ext}` (ext calculada del content_type)
+   - Condición `content-length-range: [1, 10485760]` (máx 10 MB)
+   - Condición `Content-Type` fijo al valor validado
+   - Expiración: 900 s (15 min)
+5. Lambda retorna `{ url, fields, audio_key }`.
+6. Frontend construye `FormData` con todos los `fields` + el Blob en el campo `file`. Hace `fetch(url, { method: "POST", body: formData })` directamente a S3.
+7. S3 aplica las condiciones de la política. Un archivo > 10 MB recibe 400.
+
+**Configuración del bucket:**
+- Block Public Access: todos los ajustes activados.
+- Cifrado: SSE-S3.
+- Versionado: desactivado.
+- CORS:
+  ```yaml
+  CorsConfiguration:
+    CorsRules:
+      - AllowedOrigins: ["https://<frontend-domain>", "http://localhost:5173"]
+        AllowedMethods: [POST, GET]
+        AllowedHeaders: ["*"]
+        MaxAge: 3000
+  ```
+
+---
+
+### 2.6 Amazon SQS (exportación asíncrona)
+
+**Responsable:** Sebastián Chacón (cola e infra) / Leonardo Carrillo (lógica de procesamiento)
+
+- `ExportQueue`: cola estándar, retención de mensajes 24 h.
+- `ExportDLQ`: dead-letter queue, `maxReceiveCount: 3`.
+- `ExportFunction` atiende tanto el evento HTTP (`POST /admin/export`) como el evento SQS.
+
+---
+
+### 2.7 Frontend (React SPA)
+
+**Responsable:** Joaquin Bermejo
+
+**Stack:** React + Vite + TypeScript. Las versiones exactas deben resolverse en T0.1 (ver `specs/audit.md` §6). El diseño especifica React 18 y TypeScript 5.x estable; el `package.json` actual del repositorio usa React 19 y TypeScript 7 beta. La decisión de versión es tarea de Entrega 1.
+
 **Consume:**
-- Outputs SAM: `ApiBaseUrl`, `UserPoolId`, `UserPoolClientId`
-- API Gateway (todas las rutas del colaborador y administrador)
-- S3 vía presigned URL (PUT de audio)
-
-**Contrato con backend:** el frontend no interpreta estados internos de DynamoDB; solo usa las respuestas de la API. El campo `batch.currentIndex` indica la tarjeta a mostrar.
+- Outputs SAM: `ApiBaseUrl`, `UserPoolId`, `UserPoolClientId`, `CognitoHostedUIDomain`
+- API Gateway (todas las rutas)
+- S3 vía presigned POST (subida de audio)
 
 ---
 
 ## 3. Modelo de datos — DynamoDB
 
+### Resumen
+
+| Tabla | PK | SK | GSI |
+|-------|----|----|-----|
+| `Lexico_Base` | `palabra_id` | — | `estado-creado_en-index` |
+| `Usuarios` | `user_id` | — | `cognito_sub-index`, `estado_verificacion-index` |
+| `Lotes` | `lote_id` | — | `user_id-estado-index`, `estado-ultima_actividad-index` |
+| `Asignaciones` | `user_id` | `palabra_id` | — |
+| `Respuestas` | `respuesta_id` | — | `estado_revision-timestamp-index`, `palabra_id-timestamp-index` |
+| `Revisiones` | `revision_id` | — | `respuesta_id-fecha-index`, `revisor_id-fecha-index` |
+| `Idempotency` | `idempotency_key` | — | — (TTL en `expires_at`) |
+
+---
+
 ### 3.1 Tabla `Lexico_Base`
 
-**Clave primaria:** `palabra_id` (String, UUID)
+**PK:** `palabra_id` (S, UUID)
 
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | `palabra_id` | S | UUID generado al importar |
 | `texto_es` | S | Texto en español |
-| `tipo` | S | `"palabra"` o `"frase"` |
+| `tipo` | S | `"palabra"` \| `"frase"` |
 | `categoria` | S | Categoría temática |
 | `estado` | S | `"pendiente"` \| `"asignada"` \| `"completada"` \| `"rechazada"` |
-| `veces_texto` | N | Respuestas de texto aprobadas |
-| `veces_audio` | N | Respuestas de audio aprobadas |
-| `reservas_activas` | N | Lotes activos que contienen este elemento |
-| `creado_en` | S | ISO 8601 |
+| `aprobadas_texto` | N | Respuestas de texto con `estado_revision = "aprobada"`. Solo se incrementa al aprobar, se decrementa al rechazar. No se toca en `POST /responses`. |
+| `aprobadas_audio` | N | Ídem para audio. |
+| `reservas_activas` | N | Número de asignaciones en estado `"asignada"` actualmente. Se incrementa al crear el lote (una reserva por elemento), se decrementa cuando la asignación pasa a `"respondida"`, `"saltada"` o `"liberada"`. |
+| `creado_en` | S | ISO 8601 UTC |
 
-**GSI:** `estado-index` → PK `estado`, SK `creado_en` (para listar elementos por estado).
+**Condición de elegibilidad para asignación (P0):**
+- `estado` ≠ `"completada"` y ≠ `"rechazada"`
+- `aprobadas_texto + reservas_activas < N_máx`
+- `aprobadas_audio + reservas_activas < N_máx`
+
+**Estado `"rechazada":** permite a un administrador excluir un elemento del banco. Requiere el endpoint `PUT /admin/lexicon/{palabra_id}` (ver §4.4). Sin ese endpoint, no se expone el estado a usuarios ni a la lógica de asignación.
+
+**GSI:** `estado-creado_en-index` → PK `estado`, SK `creado_en`.
+
+---
 
 ### 3.2 Tabla `Usuarios`
 
-**Clave primaria:** `user_id` (String, UUID seudónimo)  
-**Acceso:** solo funciones Lambda con rol IAM que lo permita explícitamente. Los colaboradores no pueden leer esta tabla.
+**PK:** `user_id` (S, UUID seudónimo = Speaker_UUID)
+
+**Acceso IAM:** `me`, `batches` (GetItem para `estado_cuenta`), `responses` (GetItem para `variante_dialectal`), `reviews`, `users`, `export`. Ver §8.3.
 
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
-| `user_id` | S | UUID seudónimo (Speaker_UUID) |
-| `cognito_sub` | S | Sub del token Cognito (nunca expuesto en API) |
-| `email` | S | Email de Google (nunca expuesto en API) |
-| `nombre` | S | Nombre de Google (nunca expuesto) |
+| `user_id` | S | Speaker_UUID. Nunca expuesto junto con datos personales. |
+| `cognito_sub` | S | Sub del token Cognito. Solo para login. Nunca en respuestas de API ni exportaciones. |
+| `email` | S | Email de Google. Solo uso interno del equipo admin. |
+| `nombre` | S | Nombre de Google. Solo uso interno. |
 | `grupo` | S | `"Admins"` \| `"Reviewers"` \| `"Collaborators"` |
-| `variante_dialectal` | S | Región opcional |
+| `variante_dialectal` | S | Región opcional del perfil |
 | `forma_aprendizaje` | S | Opcional |
-| `consentimiento_version` | S | Versión del texto aceptado |
-| `consentimiento_fecha` | S | ISO 8601 |
-| `estado_verificacion` | S | `"nuevo"` \| `"verificado"` \| `"suspendido"` |
-| `total_aportes` | N | Tarjetas guardadas (no saltadas) |
-| `total_aprobados` | N | Respuestas con decisión aprobada |
+| `consentimiento_version` | S | Versión aceptada. Nulo si no ha aceptado. |
+| `consentimiento_fecha` | S | ISO 8601 UTC |
+| `estado_verificacion` | S | `"nuevo"` \| `"verificado"` — progreso en el proceso de verificación de calidad |
+| `estado_cuenta` | S | `"activo"` \| `"suspendido"` — estado de acceso a la plataforma |
+| `active_batch_id` | S | `lote_id` del lote activo actual, o `null`. Usado como bloqueo atómico: impide crear dos lotes activos simultáneamente mediante escritura condicional. |
+| `primeras_revisiones_completadas` | N | Cuántas de las primeras 20 respuestas han sido revisadas (manual). Se incrementa solo hasta 20. |
+| `primeras_aprobadas` | N | Cuántas de las primeras 20 han sido aprobadas en su primera revisión. |
+| `total_aportes` | N | Respuestas guardadas (no saltadas). |
+| `total_aprobados` | N | Respuestas con `estado_revision = "aprobada"`. |
+| `muestreo_contador` | N | Contador cíclico 0–9 para colaboradores verificados. Cada respuesta lo incrementa; cuando llega a 1 (cada 10), la tarjeta entra a la cola manual. |
 
-**GSI:** `cognito_sub-index` → PK `cognito_sub` (para buscar el UUID por sub al hacer login).
+**GSI 1:** `cognito_sub-index` → PK `cognito_sub`.  
+**GSI 2:** `estado_verificacion-index` → PK `estado_verificacion`.
+
+---
 
 ### 3.3 Tabla `Lotes`
 
-**Clave primaria:** `lote_id` (String, UUID)
+**PK:** `lote_id` (S, UUID)
 
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | `lote_id` | S | UUID |
-| `user_id` | S | Speaker_UUID del colaborador |
+| `user_id` | S | Speaker_UUID |
 | `palabra_ids` | L | Lista ordenada de IDs del lote |
+| `palabras_adquiridas` | N | Cuántos elementos ya tienen su reserva adquirida en `Lexico_Base`. Permite al cleanup liberar solo las realmente adquiridas. |
 | `indice_actual` | N | Índice 0-based de la próxima tarjeta pendiente |
-| `estado` | S | `"activo"` \| `"completado"` \| `"vencido"` |
-| `ultima_actividad` | S | ISO 8601 — para liberar reservas vencidas |
-| `creado_en` | S | ISO 8601 |
+| `estado` | S | `"provisionando"` \| `"activo"` \| `"completado"` \| `"vencido"` \| `"fallido"` \| `"fallido_compensado"` |
+| `ultima_actividad` | S | ISO 8601 UTC. Actualizado en cada `POST /responses`. |
+| `creado_en` | S | ISO 8601 UTC |
 
-**GSI:** `user_id-index` → PK `user_id`, SK `creado_en` (para buscar el lote activo de un usuario).
+**Estados de `Lotes`:**
+- `"provisionando"`: el lote fue creado (registro existe) pero las escrituras de Asignaciones y Lexico_Base aún no terminaron. Se libera tras 30 minutos de inactividad (ventana de seguridad para lotes grandes).
+- `"activo"`: creación completada. El colaborador puede traducir.
+- `"completado"`: el colaborador terminó todas las tarjetas.
+- `"vencido"`: 72 h de inactividad. batch-cleanup lo marcó como vencido.
+- `"fallido"`: alguna fase de escritura falló. Pendiente de compensación.
+- `"fallido_compensado"`: el cleanup liberó las reservas del lote fallido.
 
-### 3.4 Tabla `Respuestas`
+**GSI 1:** `user_id-estado-index` → PK `user_id`, SK `estado`.  
+**GSI 2:** `estado-ultima_actividad-index` → PK `estado`, SK `ultima_actividad`. Permite al batch-cleanup encontrar globalmente todos los lotes vencidos o fallidos sin conocer los `user_id`.
 
-**Clave primaria:** `respuesta_id` (String, UUID)
+---
+
+### 3.4 Tabla `Asignaciones`
+
+**PK:** `user_id` (S) · **SK:** `palabra_id` (S)
 
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
-| `respuesta_id` | S | UUID + clave de idempotencia |
-| `palabra_id` | S | FK a Lexico_Base |
-| `speaker_uuid` | S | FK a Usuarios.user_id |
+| `user_id` | S | Speaker_UUID |
+| `palabra_id` | S | FK a `Lexico_Base` |
+| `lote_id` | S | Lote en el que fue asignado |
+| `estado` | S | `"asignada"` \| `"respondida"` \| `"saltada"` \| `"liberada"` |
+| `asignado_en` | S | ISO 8601 UTC |
+
+**Estados de `Asignaciones`:**
+- `"asignada"`: reserva activa, aún no respondida.
+- `"respondida"`: el colaborador guardó su traducción.
+- `"saltada"`: el colaborador usó «Saltar».
+- `"liberada"`: el lote venció o falló; la reserva fue liberada. El elemento nunca vuelve a asignarse al mismo usuario.
+
+**Sin GSI:** la PK compuesta `(user_id, palabra_id)` es el único acceso necesario. Para listar todas las asignaciones de un usuario, se usa `Query` con `KeyConditionExpression: user_id = :uid`, que es eficiente sin GSI porque `user_id` es la partition key.
+
+---
+
+### 3.5 Tabla `Respuestas`
+
+**PK:** `respuesta_id` (S, UUID generado por el **frontend**)
+
+> **Generación del `respuesta_id`:** a partir de v1.3, el frontend genera el UUID antes de solicitar la presigned POST URL. El backend valida que sea un UUID v4 válido y que no exista ya un registro con ese ID para ese usuario. Esto elimina la inconsistencia de v1.2 donde el ID se generaba en el backend pero se necesitaba antes.
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| `respuesta_id` | S | UUID v4 generado por el frontend |
+| `palabra_id` | S | FK a `Lexico_Base` |
+| `speaker_uuid` | S | FK a `Usuarios.user_id` |
+| `lote_id` | S | FK a `Lotes` |
 | `texto_es` | S | Copia del texto para consistencia en exportación |
-| `traduccion_aymara` | S | Traducción principal |
-| `audio_key` | S | Ruta S3: `audios/{uuid}/{respuesta_id}.{ext}` |
-| `variantes` | L | Lista de `{texto, region?, audio_key?}` |
-| `comentario` | S | Comentario opcional del colaborador |
+| `traduccion_aymara` | S | Traducción principal. Ausente si `saltada = true`. |
+| `audio_key` | S | Ruta S3. Ausente si `saltada = true`. |
+| `duracion_audio_seg` | N | Duración en segundos. Enviado por el cliente. Ausente si `saltada = true`. |
+| `variantes` | L | Lista de `{ texto: S, region?: S, audio_key?: S, duracion_audio_seg?: N }` |
+| `comentario` | S | Comentario opcional |
 | `saltada` | BOOL | `true` si el colaborador usó «Saltar» |
-| `estado_revision` | S | `"pendiente"` \| `"aprobada"` \| `"rechazada"` |
-| `timestamp` | S | ISO 8601 |
+| `estado_revision` | S | `"pendiente"` \| `"aprobada"` \| `"rechazada"`. Ausente si `saltada = true`. |
+| `en_revision_hasta` | S | ISO 8601 UTC. Expiración de la reserva de auditoría. |
+| `en_revision_por` | S | Speaker_UUID del revisor que tiene la reserva. |
+| `variante_dialectal` | S | Copiado de `Usuarios.variante_dialectal` al guardar. Para métricas sin join. |
+| `tipo` | S | Copiado de `Lexico_Base.tipo`. Para métricas sin join. |
+| `categoria` | S | Copiado de `Lexico_Base.categoria`. Para métricas sin join. |
+| `timestamp` | S | ISO 8601 UTC de creación |
 
-**GSI 1:** `palabra_id-index` → PK `palabra_id`, SK `timestamp`  
-**GSI 2:** `estado_revision-index` → PK `estado_revision`, SK `timestamp` (para cola de auditoría)
+**GSI 1:** `estado_revision-timestamp-index` → PK `estado_revision`, SK `timestamp`.  
+Proyección: `ALL` (necesario para exportación y métricas que leen todos los campos).
 
-### 3.5 Tabla `Revisiones`
+**GSI 2:** `palabra_id-timestamp-index` → PK `palabra_id`, SK `timestamp`.  
+Proyección: `INCLUDE` — atributos proyectados: `speaker_uuid`, `estado_revision`, `traduccion_aymara`.
 
-**Solo inserción.** Nunca se modifica ni elimina un registro.  
-**Clave primaria:** `revision_id` (String, UUID)
+---
+
+### 3.6 Tabla `Revisiones`
+
+**Solo inserción.** PK: `revision_id` (S, UUID)
 
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | `revision_id` | S | UUID |
-| `respuesta_id` | S | FK a Respuestas |
-| `revisor_id` | S | Speaker_UUID del revisor |
+| `respuesta_id` | S | FK a `Respuestas` |
+| `revisor_id` | S | Speaker_UUID del revisor. Valor `"SYSTEM"` si es aprobación automática (DP-8). |
 | `decision` | S | `"aprobada"` \| `"rechazada"` |
-| `motivo` | S | Obligatorio si rechazada |
+| `tipo_revision` | S | `"manual"` \| `"automatica"` |
+| `motivo` | S | Obligatorio si `decision = "rechazada"`. Uno de los cuatro valores de F6.3. |
 | `comentario` | S | Obligatorio si rechazada, opcional si aprobada |
-| `fecha` | S | ISO 8601 |
+| `estado_anterior` | S | Estado de la respuesta antes de esta decisión (para auditoría de transiciones) |
+| `fecha` | S | ISO 8601 UTC |
+| `categoria` | S | Copiado de `Respuestas.categoria` al insertar (para filtros en historial sin join) |
 
-**GSI 1:** `respuesta_id-index` → PK `respuesta_id`, SK `fecha` (línea de tiempo de una muestra)  
-**GSI 2:** `revisor_id-index` → PK `revisor_id`, SK `fecha` (historial por revisor)
+**GSI 1:** `respuesta_id-fecha-index` → PK `respuesta_id`, SK `fecha`.  
+**GSI 2:** `revisor_id-fecha-index` → PK `revisor_id`, SK `fecha`.
+
+---
+
+### 3.7 Tabla `Idempotency`
+
+**PK:** `idempotency_key` (S, UUID generado por el cliente)
+
+> **Propósito:** garantizar atomicidad. `PutItem` condicional con `attribute_not_exists(idempotency_key)` es una operación atómica en DynamoDB. Si dos peticiones llegan simultáneamente con la misma clave, solo una crea el registro; la otra recibe `ConditionalCheckFailedException` y retorna el `respuesta_id` original.
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| `idempotency_key` | S | UUID enviado por el cliente en el header `Idempotency-Key` |
+| `respuesta_id` | S | UUID del registro `Respuestas` creado con esta clave |
+| `request_hash` | S | Hash SHA-256 del body de la solicitud. Si la misma clave llega con un body diferente, se retorna 409. |
+| `expires_at` | N | **Unix epoch seconds** (entero). DynamoDB TTL opera sobre este campo. No usar ISO 8601. La expiración es asíncrona: no garantiza borrado exacto en el momento indicado, solo que el registro se borrará eventualmente después de esa marca. |
+
+**TTL:** 24 horas desde la creación. Los reintentos dentro de 24 h reciben la respuesta original.
+
+**Sin GSI.** El único acceso es por `idempotency_key`.
 
 ---
 
 ## 4. API — Contratos por ruta
 
-Todas las rutas requieren `Authorization: Bearer <token>`. El autorizador JWT de API Gateway valida la firma y vigencia del token; cada Lambda verifica el grupo.
+Todas las rutas requieren `Authorization: Bearer <token>`.
 
-### 4.1 Colaborador
+### 4.1 Perfil y consentimiento
 
 #### `GET /me`
-- **Grupo:** todos
+- **Grupo:** todos los autenticados
+- **Efecto al primer login:** crea el usuario en `Usuarios` con UUID nuevo, `grupo: "Collaborators"`, `estado_verificacion: "nuevo"`, `estado_cuenta: "activo"`. Llama a `cognito-idp:AdminAddUserToGroup` para asignar el grupo en Cognito.
 - **Respuesta 200:**
   ```json
   {
@@ -261,28 +448,63 @@ Todas las rutas requieren `Authorization: Bearer <token>`. El autorizador JWT de
     "grupo": "Collaborators",
     "variante_dialectal": "La Paz",
     "consentimiento_aceptado": true,
-    "lote_activo": { "lote_id": "uuid", "total": 20, "indice_actual": 7 }
+    "estado_cuenta": "activo",
+    "lote_activo": { "lote_id": "uuid", "total": 20, "partial": false, "indice_actual": 7 }
   }
   ```
 
 #### `POST /consent`
 - **Grupo:** Collaborators
 - **Body:** `{ "version": "1.0" }`
-- **Respuesta 201:** `{ "fecha": "2026-11-30T14:00:00Z" }`
-- **Idempotente:** si ya existe consentimiento de la misma versión, retorna 200.
+- **Idempotente:** misma versión → 200 con fecha original. Nueva versión → actualiza.
+- **Respuesta 201:** `{ "fecha": "2026-12-01T10:00:00Z" }`
 
 #### `PUT /me/profile`
 - **Grupo:** Collaborators
-- **Body:** `{ "variante_dialectal": "Oruro", "forma_aprendizaje": "nativo" }`
+- **Body:** `{ "variante_dialectal": "Oruro", "forma_aprendizaje": "nativo" }` (ambos opcionales)
 - **Respuesta 200:** perfil actualizado.
+
+---
+
+### 4.2 Lotes
 
 #### `POST /batches`
 - **Grupo:** Collaborators
+- **Precondiciones:** consentimiento aceptado; `estado_cuenta = "activo"`; sin lote activo.
 - **Body:** `{ "tamano": 20 }` — valores válidos: 10, 20, 50, 100, 500
-- **Lógica:** selecciona N elementos sin colisión con lotes previos del usuario, usa escritura condicional para reservas.
-- **Respuesta 201:** `{ "lote_id": "uuid", "total": 20, "indice_actual": 0 }`
-- **Respuesta 409:** si el usuario ya tiene un lote activo.
-- **Respuesta 400:** si no hay suficientes elementos disponibles.
+
+**Estrategia de creación — bloqueo atómico y dos fases:**
+
+**Fase de selección (lecturas):**
+1. `GetItem` en `Usuarios` para verificar consentimiento y `estado_cuenta`.
+2. Verificar `active_batch_id` en `Usuarios`: si no es nulo, retorna 409.
+3. `Query` en `Asignaciones` con PK `user_id` para obtener todos los `palabra_id` ya asignados.
+4. `Query` en `Lexico_Base` (GSI `estado-creado_en-index`) para seleccionar N elementos elegibles: `estado ≠ completada/rechazada` Y `aprobadas_texto + reservas_activas < N_máx` Y `aprobadas_audio + reservas_activas < N_máx` Y `palabra_id ∉ asignaciones_previas`.
+5. Si hay menos de N disponibles: usar todos los disponibles. Si hay 0: retornar `400 sin_elementos_disponibles`.
+
+**Fase de escritura para lotes ≤ 49 elementos:**
+
+Una única `TransactWriteItems` (máx 100 acciones, 4 MB) con:
+- 1 `PutItem` en `Lotes` (estado `"activo"`)
+- 1 `UpdateItem` en `Usuarios`: establecer `active_batch_id = lote_id` con condición `attribute_not_exists(active_batch_id) OR active_batch_id = :null` (bloqueo atómico)
+- N `PutItem` en `Asignaciones` (estado `"asignada"`)
+- N `UpdateItem` condicional en `Lexico_Base`: incrementar `reservas_activas`, condición `aprobadas_texto + reservas_activas < N_máx`
+
+Límite seguro: 1 (Lote) + 1 (Usuario) + 49 (Asignaciones) + 49 (Lexico) = 100 acciones exactas para N=49.
+
+**Fase de escritura para lotes > 49 elementos:**
+1. `PutItem` en `Lotes` con estado `"provisionando"`, `palabras_adquiridas = 0`.
+2. `UpdateItem` en `Usuarios`: establecer `active_batch_id = lote_id` con la misma condición de bloqueo.
+3. Procesar en bloques de 49: por cada bloque, `PutItem` en `Asignaciones` + `UpdateItem` condicional en `Lexico_Base`. Incrementar `palabras_adquiridas` en `Lotes` al finalizar cada bloque exitosamente.
+4. Al terminar todos los bloques: `UpdateItem` en `Lotes` cambiando estado a `"activo"`.
+5. **Compensación si falla un bloque:** el `Lote` queda en `"fallido"`. El campo `palabras_adquiridas` indica cuántas reservas están activas. El batch-cleanup libera exactamente esas reservas y pone el lote en `"fallido_compensado"`. `UpdateItem` en `Usuarios` limpia `active_batch_id`.
+
+> **Límite de DynamoDB confirmado:** `TransactWriteItems` acepta hasta 100 acciones, agrega hasta 4 MB y no permite dos acciones sobre el mismo ítem. El diseño respeta todos estos límites.
+
+- **Respuesta 201:** `{ "lote_id": "uuid", "total": 15, "requested_size": 20, "partial": true, "indice_actual": 0 }`  
+  (`partial: true` cuando `total < requested_size`)
+- **Respuesta 400:** `{ "error": "sin_elementos_disponibles" }`
+- **Respuesta 409:** `{ "error": "lote_activo_existente", "lote_id": "uuid" }`
 
 #### `GET /batches/current`
 - **Grupo:** Collaborators
@@ -292,6 +514,7 @@ Todas las rutas requieren `Authorization: Bearer <token>`. El autorizador JWT de
     "lote_id": "uuid",
     "indice_actual": 7,
     "total": 20,
+    "partial": false,
     "tarjeta_actual": {
       "palabra_id": "uuid",
       "texto_es": "agua",
@@ -300,62 +523,118 @@ Todas las rutas requieren `Authorization: Bearer <token>`. El autorizador JWT de
     }
   }
   ```
-- **Respuesta 404:** si no hay lote activo.
+- **Respuesta 404:** sin lote activo.
+
+---
+
+### 4.3 Respuestas y audio
 
 #### `POST /audio-upload-url`
 - **Grupo:** Collaborators
-- **Body:** `{ "respuesta_id": "uuid", "content_type": "audio/webm" }`
-- **Respuesta 200:** `{ "upload_url": "https://s3...", "audio_key": "audios/..." }`
-- La URL tiene TTL de 900 segundos (15 min).
+- **Body:** `{ "respuesta_id": "uuid-v4", "lote_id": "uuid", "palabra_id": "uuid", "content_type": "audio/webm", "variante_index": null }`
+- **Validaciones:**
+  - `content_type` debe ser `"audio/webm"` o `"audio/mp4"`.
+  - `respuesta_id` debe ser UUID v4 válido.
+  - `lote_id` pertenece al usuario y está en estado `"activo"`.
+  - `palabra_id` está en la posición `indice_actual` del lote.
+  - `estado_cuenta = "activo"` y consentimiento aceptado.
+  - El `speaker_uuid` lo extrae el backend del token; nunca del body.
+- **Respuesta 200:**
+  ```json
+  {
+    "url": "https://aru-audio-123456789-prod.s3.amazonaws.com/",
+    "fields": {
+      "key": "audios/{speaker_uuid}/{respuesta_id}.webm",
+      "Content-Type": "audio/webm",
+      "Policy": "...",
+      "X-Amz-Signature": "...",
+      "X-Amz-Credential": "...",
+      "X-Amz-Date": "...",
+      "X-Amz-Algorithm": "..."
+    },
+    "audio_key": "audios/{speaker_uuid}/{respuesta_id}.webm"
+  }
+  ```
 
 #### `POST /responses`
 - **Grupo:** Collaborators
-- **Header:** `Idempotency-Key: <uuid-por-tarjeta>`
+- **Header:** `Idempotency-Key: <uuid-único-por-tarjeta>`
 - **Body:**
   ```json
   {
+    "respuesta_id": "uuid-v4",
     "palabra_id": "uuid",
     "lote_id": "uuid",
     "traduccion_aymara": "uma",
     "audio_key": "audios/...",
+    "duracion_audio_seg": 4.2,
     "variantes": [{ "texto": "unu", "region": "Oruro" }],
     "comentario": "uso informal",
     "saltada": false
   }
   ```
+- **Validaciones:** si `saltada = false`: `traduccion_aymara`, `audio_key`, `duracion_audio_seg` obligatorios. Si `saltada = true`: esos campos deben estar ausentes.
+- **Idempotencia (atómica):**
+  1. `PutItem` condicional en `Idempotency` con `attribute_not_exists(idempotency_key)` y body hash como `request_hash`.
+  2. Si `ConditionalCheckFailedException`: leer el registro existente. Si el `request_hash` coincide → retornar 200 con `{ respuesta_id, ya_existia: true }`. Si no coincide → retornar 409.
+  3. Si tiene éxito: proceder.
+- **Validación del audio (DP-7 resuelto):** si `saltada = false`, realizar `HeadObject` en S3 sobre `audio_key` para verificar que el objeto existe y que la clave comienza con `audios/{speaker_uuid}/` (el backend extrae el `speaker_uuid` del token).
+- **Desnormalización:** copiar `variante_dialectal` de `Usuarios` y `tipo`, `categoria` de `Lexico_Base` (ya disponibles desde la tarjeta del lote en memoria) hacia el registro en `Respuestas`.
+- **Determinación de `estado_revision`:** 
+  - Colaborador en `estado_verificacion = "nuevo"`: `"pendiente"`.
+  - Colaborador en `estado_verificacion = "verificado"` (DP-8 pendiente): incrementar `muestreo_contador`. Si `muestreo_contador % 10 == 1` → `"pendiente"`. Si no → `"aprobada"` (crear registro en `Revisiones` con `tipo_revision: "automatica"`, `revisor_id: "SYSTEM"`).
+- **Liberación de reserva por tarjeta:** en la misma transacción, `UpdateItem` en `Asignaciones` cambia estado de `"asignada"` a `"respondida"` o `"saltada"` con condición `estado = "asignada"`. `UpdateItem` condicional en `Lexico_Base` decrementa `reservas_activas` con condición `reservas_activas >= 1`. Esto libera la reserva en el momento exacto en que se guarda la tarjeta, no al completar el lote.
+- **Avance del índice:** `UpdateItem` en `Lotes` incrementa `indice_actual`, actualiza `ultima_actividad`.
+- Si `saltada = false`: incrementa `total_aportes` en `Usuarios`.
+- Si lote completado: estado del lote → `"completado"`. Limpiar `active_batch_id` en `Usuarios`.
 - **Respuesta 201:** `{ "respuesta_id": "uuid" }`
-- **Respuesta 409:** si ya existe una respuesta con la misma `Idempotency-Key` (retorna la respuesta original, no duplica).
-- **Validación:** si `saltada = false`, `traduccion_aymara` y `audio_key` son obligatorios.
 
-### 4.2 Administrador — Léxico
+---
 
-#### `POST /admin/lexicon/import`
+### 4.4 Léxico
+
+#### `GET /admin/lexicon`
 - **Grupo:** Admins
-- **Body:** multipart/form-data con el archivo CSV o Excel.
-- **Respuesta 200:**
-  ```json
-  {
-    "importadas": 48,
-    "rechazadas": 2,
-    "errores": [
-      { "fila": 12, "motivo": "campo tipo inválido: 'oracion'" },
-      { "fila": 23, "motivo": "texto_es vacío" }
-    ]
-  }
-  ```
+- **Query params:** `estado`, `tipo`, `categoria`, `limit`, `next_token`
+- **Implementación:** GSI `estado-creado_en-index` para filtrar por estado sin scan.
+- **Respuesta 200:** `{ "items": [...], "next_token": "..." }`
 
 #### `POST /admin/lexicon`
 - **Grupo:** Admins
 - **Body:** `{ "texto_es": "luna", "tipo": "palabra", "categoria": "naturaleza" }`
 - **Respuesta 201:** `{ "palabra_id": "uuid" }`
 
-### 4.3 Revisión e historial
+#### `POST /admin/lexicon/import`
+- **Grupo:** Admins
+- **Body:** `multipart/form-data` con campo `file` (CSV o Excel). Columnas: `texto_es`, `tipo`, `categoria`.
+- **Lógica:** valida cada fila independientemente. Importa en bloques de 25 con `BatchWriteItem`. Reintenta `UnprocessedItems` máximo 3 veces.
+- **Respuesta 200:** `{ "importadas": 48, "rechazadas": 2, "errores": [{ "fila": 12, "motivo": "..." }] }`
+
+#### `PUT /admin/lexicon/{palabra_id}`
+- **Grupo:** Admins
+- **Body:** `{ "estado": "rechazada" }` — para excluir un elemento del banco.
+- **Respuesta 200:** `{ "palabra_id": "uuid", "estado": "rechazada" }`
+
+---
+
+### 4.5 Revisiones
 
 #### `GET /review/next`
 - **Grupo:** Reviewers, Admins
-- **Prioridad:** muestras de colaboradores en muestreo (estado `nuevo`) primero.
-- **Respuesta 200:** objeto completo de la muestra (frase, traducción, variantes, comentario, audio_key, speaker_uuid).
-- **Respuesta 204:** si no hay muestras pendientes.
+- **Lógica:**
+  1. `Query` en GSI `estado_revision-timestamp-index` donde `estado_revision = "pendiente"`. Filtra candidatos con `en_revision_hasta` ausente o expirado. La condición en el item base (`UpdateItem` condicional a continuación) garantiza que no se reserva una muestra que ya fue revisada desde que se leyó del GSI.
+  2. Prioriza colaboradores con `estado_verificacion = "nuevo"` (campo `variante_dialectal` disponible en `Respuestas`; para el estado del colaborador se requiere un `GetItem` adicional en `Usuarios`).
+  3. `UpdateItem` condicional en `Respuestas`: establece `en_revision_hasta = ahora + 10 min` y `en_revision_por = speaker_uuid_del_revisor`, con condición `estado_revision = "pendiente" AND (attribute_not_exists(en_revision_hasta) OR en_revision_hasta < :ahora)`. La condición sobre `estado_revision` impide reservar una muestra que ya fue revisada entre la lectura del GSI y la escritura.
+  4. Si la condición falla: reintenta con la siguiente candidata. Máximo 3 reintentos.
+  5. Genera presigned GET URL del `audio_key` (TTL 15 min).
+- **Respuesta 200:** muestra completa con `audio_url` y `variantes[].audio_url`.
+- **Respuesta 204:** sin muestras disponibles.
+
+#### `POST /reviews/{respuesta_id}/reserve` *(re-revisión de muestra ya revisada)*
+- **Grupo:** Reviewers, Admins
+- **Lógica:** misma que `GET /review/next` paso 3, pero sobre una `respuesta_id` específica. La condición verifica `attribute_not_exists(en_revision_hasta) OR en_revision_hasta < :ahora` (no importa el `estado_revision` previo — la muestra puede estar aprobada o rechazada).
+- **Respuesta 200:** muestra completa con `audio_url`.
+- **Respuesta 409:** si la muestra está siendo revisada por otro revisor.
 
 #### `POST /reviews`
 - **Grupo:** Reviewers, Admins
@@ -365,127 +644,224 @@ Todas las rutas requieren `Authorization: Bearer <token>`. El autorizador JWT de
     "respuesta_id": "uuid",
     "decision": "rechazada",
     "motivo": "audio inaudible o con ruido",
-    "comentario": "Se escucha ruido de fondo en toda la grabación."
+    "comentario": "Ruido de fondo durante toda la grabación."
   }
   ```
-- **Validación:** si `decision = "rechazada"`, `motivo` y `comentario` son obligatorios.
+- **Validaciones:** si rechazada, `motivo` y `comentario` obligatorios. `motivo` debe ser uno de los cuatro valores definidos.
+- **Lógica:**
+  1. `GetItem` en `Respuestas` para leer `en_revision_hasta`, `en_revision_por` y `estado_revision` actual.
+  2. Verificar: `en_revision_por == speaker_uuid_del_revisor` Y `en_revision_hasta > ahora`.
+  3. Si falla → 409 `reserva_invalida`.
+  4. `PutItem` en `Revisiones` con `estado_anterior = estado_revision_actual`, `tipo_revision: "manual"`.
+  5. `UpdateItem` en `Respuestas`: actualizar `estado_revision`, limpiar `en_revision_hasta` y `en_revision_por`.
+  6. **Actualización de contadores según transición:**
+     - Pendiente → aprobada: incrementar `aprobadas_texto`, `aprobadas_audio` en `Lexico_Base`; incrementar `total_aprobados` en `Usuarios`.
+     - Aprobada → rechazada: decrementar `aprobadas_texto`, `aprobadas_audio` en `Lexico_Base`; decrementar `total_aprobados` en `Usuarios`.
+     - Rechazada → aprobada: incrementar (ídem pendiente → aprobada).
+     - Aprobada → aprobada o rechazada → rechazada: no modificar contadores.
+     - Pendiente → rechazada: no modificar contadores.
+  7. Si `primeras_revisiones_completadas < 20`: incrementar `primeras_revisiones_completadas`. Si la decisión es aprobada: incrementar `primeras_aprobadas`. Luego llamar a `evaluarVerificacion`.
+  8. `evaluarVerificacion`: si `primeras_revisiones_completadas == 20` y `primeras_aprobadas >= 18` → `estado_verificacion = "verificado"`.
 - **Respuesta 201:** `{ "revision_id": "uuid" }`
-- **Efecto colateral:** actualiza `estado_revision` en la Respuesta; si rechazada, decrementa `veces_texto` / `veces_audio` del elemento y lo devuelve a la cola.
 
 #### `GET /reviews`
 - **Grupo:** Reviewers, Admins
-- **Query params:** `revisor_id`, `decision`, `motivo`, `categoria`, `fecha_desde`, `fecha_hasta`, `frase`, `page`, `limit`
+- **Query params:** `revisor_id`, `decision`, `motivo`, `fecha_desde`, `fecha_hasta`, `respuesta_id`, `limit`, `next_token`
+- **Nota:** el filtro por `categoria` se aplica como FilterExpression después de la Query (el campo `categoria` está en `Revisiones` desde v1.3). Para filtros que combinan múltiples campos no soportados por los GSI existentes, la consulta pagina todos los resultados del GSI y aplica el filtro en memoria. Esto es aceptable para datasets de revisiones del tamaño esperado.
 - **Respuesta 200:** `{ "items": [...], "next_token": "..." }`
 
-### 4.4 Administrador — Métricas y exportación
+---
+
+### 4.6 Métricas
 
 #### `GET /admin/metrics`
 - **Grupo:** Admins
+- **Implementación:** `Query` en GSI `estado_revision-timestamp-index` de `Respuestas`. Los campos `variante_dialectal`, `categoria` y `tipo` están desnormalizados en `Respuestas`, por lo que los desgloses no requieren join con `Usuarios` ni con `Lexico_Base`. La función pagina todos los resultados del GSI para agregar. Para datasets grandes, esto puede ser lento; una mejora futura (P2) sería mantener contadores agregados actualizados transaccionalmente.
+- **Colaboradores activos hoy:** `Query` en GSI `estado_revision-timestamp-index` con `timestamp >= inicio_de_hoy`, extrayendo `speaker_uuid` distintos.
 - **Respuesta 200:**
   ```json
   {
     "total_muestras_meta": 100000,
     "aprobadas": 1240,
     "pendientes_revision": 83,
-    "colaboradores_activos": 12,
-    "horas_audio": 4.2,
+    "colaboradores_activos_hoy": 12,
+    "duracion_total_audio_seg": 15120,
     "por_variante": { "La Paz": 800, "Oruro": 440 },
     "por_categoria": { "naturaleza": 300, "familia": 200 },
     "por_tipo": { "palabra": 1000, "frase": 240 }
   }
   ```
 
+---
+
+### 4.7 Exportación (asíncrona)
+
 #### `POST /admin/export`
 - **Grupo:** Admins
-- **Body:** `{ "formato": "csv", "solo_aprobadas": true }`
-- **Lógica:** genera el archivo en memoria o en S3 temporal, retorna presigned GET URL.
-- **Respuesta 200:** `{ "download_url": "https://s3...", "total_registros": 1240 }`
-- **Garantía:** el archivo generado nunca contiene campos `email`, `nombre`, `cognito_sub`.
+- **Body:** `{ "formato": "csv" | "jsonl", "solo_aprobadas": true }`
+- **Lógica:**
+  1. Genera un `job_id` (UUID).
+  2. Escribe `exports/jobs/{job_id}.json` en S3 con `{ "estado": "pendiente", "formato", "solo_aprobadas", "creado_en" }`.
+  3. Envía un mensaje a `ExportQueue` con `{ "job_id", "formato", "solo_aprobadas" }`.
+  4. Retorna 202 inmediatamente.
+- **Respuesta 202:** `{ "job_id": "uuid", "estado": "pendiente" }`
+
+#### `GET /admin/export/{job_id}`
+- **Grupo:** Admins
+- **Lógica:** lee `exports/jobs/{job_id}.json` de S3.
+- **Respuesta 200 (completado):** `{ "estado": "completado", "download_url": "https://...", "total_registros": 1240 }`
+- **Respuesta 200 (en proceso):** `{ "estado": "procesando", "progreso": 0.45 }`
+- **Respuesta 200 (error):** `{ "estado": "error", "mensaje": "..." }`
+
+**Procesamiento en la Lambda (evento SQS):**
+1. Lee `exports/jobs/{job_id}.json` para obtener parámetros.
+2. Actualiza el archivo de estado a `"procesando"`.
+3. `Query` en GSI `estado_revision-timestamp-index` de `Respuestas`, paginando con `ExclusiveStartKey`. No carga todo en memoria.
+4. Escribe el archivo de exportación a S3 en partes (multipart upload) según se pagina.
+5. El archivo **nunca** incluye `email`, `nombre`, `cognito_sub`. Si `solo_aprobadas = true`, filtra por `estado_revision = "aprobada"`.
+6. Al terminar: actualiza `exports/jobs/{job_id}.json` con estado `"completado"` y la presigned GET URL (TTL 1 hora).
+7. Si falla: actualiza el estado a `"error"`. La DLQ recibe el mensaje tras 3 intentos.
+
+**Permisos S3 adicionales:** `export` necesita `s3:PutObject` para escribir el archivo y `s3:GetObject` para leerlo al generar la presigned URL. Ver §8.3.
+
+---
+
+### 4.8 Gestión de colaboradores
+
+#### `GET /admin/users`
+- **Grupo:** Admins
+- **Query params:** `estado_verificacion`, `estado_cuenta`, `limit`, `next_token`
+- **Respuesta 200:** lista con `user_id`, `grupo`, `variante_dialectal`, `estado_verificacion`, `estado_cuenta`, `total_aportes`, `total_aprobados`. **Nunca incluye `email`, `nombre`, `cognito_sub`.**
+
+#### `PUT /admin/users/{user_id}`
+- **Grupo:** Admins
+- **Body:** `{ "estado_verificacion": "nuevo" | "verificado" }` o `{ "estado_cuenta": "activo" | "suspendido" }` — los dos campos son independientes.
+- **Efectos:**
+  - `estado_verificacion: "nuevo"`: reinicia `primeras_revisiones_completadas` y `primeras_aprobadas` a 0.
+  - `estado_cuenta: "suspendido"`: el usuario no puede crear lotes ni guardar respuestas. Las Lambdas `batches` y `responses` verifican `estado_cuenta`.
+  - Suspender no modifica `estado_verificacion`. Reactivar conserva el estado de verificación previo.
+- **Respuesta 200:** `{ "user_id": "uuid", "estado_verificacion": "...", "estado_cuenta": "..." }`
 
 ---
 
 ## 5. Flujos principales
 
-### 5.1 Flujo de registro y consentimiento
+### 5.1 Registro y consentimiento
 
 ```
-Navegador → GET / → Amplify sirve la SPA
-SPA → Cognito Hosted UI → Google OAuth
-Google → Cognito callback → token JWT
-SPA → GET /me → Lambda me
-  ↳ busca cognito_sub en GSI de Usuarios
-  ↳ si no existe: crea usuario nuevo con UUID, grupo Collaborators, estado "nuevo"
-  ↳ si consentimiento_version es null → redirige a pantalla de consentimiento (pantalla 02)
-SPA → POST /consent → Lambda consent → guarda version + fecha
-SPA → redirige a selección de lote (pantalla 03)
+1. SPA carga desde Amplify Hosting
+2. signInWithRedirect() → Cognito Hosted UI → Google OAuth → token JWT
+3. SPA → GET /me
+      Lambda me:
+        - Busca cognito_sub en GSI cognito_sub-index de Usuarios
+        - Si no existe: crea registro, llama a AdminAddUserToGroup("Collaborators")
+        - Si consentimiento_version == null → consentimiento_aceptado: false
+4. SPA detecta consentimiento_aceptado: false → /consent (pantalla 02)
+   Antes: Auth.currentAuthenticatedUser({ bypassCache: true }) para renovar token con grupo
+5. POST /consent → guarda version + fecha
+6. SPA → /batch (pantalla 03)
 ```
 
-### 5.2 Flujo de traducción (tarjeta por tarjeta)
+---
+
+### 5.2 Traducción tarjeta a tarjeta
 
 ```
-SPA → GET /batches/current → Lambda batches → retorna tarjeta_actual
-Usuario escribe traducción y graba audio
-SPA → POST /audio-upload-url → Lambda upload-url → presigned PUT URL (TTL 15 min)
-SPA → PUT directo a S3 (audio)
-SPA → POST /responses (con Idempotency-Key) → Lambda responses
-  ↳ valida entrada
-  ↳ verifica idempotencia (si ya existe: retorna 409 con la respuesta original)
-  ↳ guarda Respuesta en DynamoDB
-  ↳ incrementa indice_actual en Lote
-  ↳ actualiza veces_texto / veces_audio en Lexico_Base (escritura condicional)
-  ↳ actualiza ultima_actividad en Lote
-SPA → muestra siguiente tarjeta o pantalla de fin de lote
+Inicio: el frontend tiene un respuesta_id UUID v4 en localStorage (o lo genera ahora)
+
+1. GET /batches/current → tarjeta_actual
+2. Usuario escribe traducción y graba audio (Blob en memoria, borrador en localStorage)
+3. POST /audio-upload-url (con respuesta_id del frontend) → { url, fields, audio_key }
+4. POST multipart/form-data a S3 (fields + Blob)
+   - Si falla: Blob sigue en memoria, mostrar «Reintentar»
+5. POST /responses con Idempotency-Key (desde localStorage)
+      Lambda responses:
+        - PutItem condicional en Idempotency (atómico)
+        - HeadObject en S3 para validar audio_key (DP-7 resuelto)
+        - PutItem en Respuestas
+        - UpdateItem en Asignaciones: "asignada" → "respondida" (libera reserva individual)
+        - UpdateItem condicional en Lexico_Base: decrementa reservas_activas
+        - UpdateItem en Lotes: incrementa indice_actual
+        - Si aprobación automática (DP-8): PutItem en Revisiones tipo "automatica"
+   - 201: limpiar localStorage de esta tarjeta, avanzar al índice siguiente
+   - Fallo: conservar Idempotency-Key y borrador, mostrar «Reintentar»
+6. Si indice_actual < total: siguiente tarjeta
+   Si indice_actual == total: lote completado → actualizar estado, limpiar active_batch_id
 ```
 
-**Fallo de red:** si el PUT a S3 o el POST /responses falla, la SPA conserva el estado local y muestra «Reintentar». Al reintentar reutiliza la misma `Idempotency-Key` para no duplicar.
+---
 
-### 5.3 Flujo de auditoría
-
-```
-Revisor → GET /review/next → Lambda reviews
-  ↳ busca Respuestas con estado_revision = "pendiente"
-  ↳ prioriza colaboradores en estado "nuevo"
-  ↳ retorna la muestra completa + presigned GET URL del audio (TTL 15 min)
-Revisor escucha y lee → pulsa Aprobar o Rechazar
-SPA → POST /reviews → Lambda reviews
-  ↳ valida que si decision = "rechazada", motivo y comentario estén presentes
-  ↳ inserta registro en Revisiones
-  ↳ actualiza estado_revision en Respuesta
-  ↳ si rechazada: decrementa contadores en Lexico_Base, elemento vuelve a cola
-  ↳ si aprobada: evalúa si el colaborador debe pasar a "verificado"
-```
-
-### 5.4 Liberación de reservas vencidas
+### 5.3 Auditoría (primera revisión)
 
 ```
-CloudWatch Events (cron cada hora) → Lambda batch-cleanup
-  ↳ busca Lotes con estado = "activo" y ultima_actividad < (ahora - 72h)
-  ↳ por cada lote vencido:
-      ↳ estado → "vencido"
-      ↳ decrementa reservas_activas en cada elemento del lote
+1. GET /review/next
+      - Query GSI estado_revision-timestamp-index (estado = "pendiente")
+      - UpdateItem condicional: en_revision_hasta = +10 min, en_revision_por = revisor
+        Condición: estado_revision = "pendiente" AND (no reserva activa O expirada)
+      - Si falla: reintenta hasta 3 veces con otra muestra
+      - Genera presigned GET URL del audio (TTL 15 min)
+2. Revisor escucha y decide
+3. POST /reviews
+      - Verifica en_revision_por y en_revision_hasta
+      - PutItem en Revisiones (inmutable)
+      - UpdateItem en Respuestas (nuevo estado_revision, limpia reserva)
+      - Actualiza contadores según transición de estado
+      - Evalúa verificación si primeras_revisiones_completadas < 20
 ```
 
-*Nota: la Lambda `batch-cleanup` no está en la lista de rutas API porque no la invoca el frontend; la invoca CloudWatch Events.*
+### 5.4 Re-revisión (muestra ya revisada)
+
+```
+1. POST /reviews/{respuesta_id}/reserve
+      - UpdateItem condicional: en_revision_hasta = +10 min, en_revision_por = revisor
+        Condición: attribute_not_exists(en_revision_hasta) OR en_revision_hasta < :ahora
+        (sin restricción sobre estado_revision previo)
+2. POST /reviews (mismo flujo que primera revisión)
+      - estado_anterior guardado en el nuevo registro de Revisiones
+      - Contadores se ajustan según la transición
+```
+
+---
+
+### 5.5 Limpieza de lotes vencidos
+
+```
+EventBridge rate(1 hour) → batch-cleanup:
+1. Query GSI estado-ultima_actividad-index con estado IN ["activo", "provisionando", "fallido"]
+   Filtro: ultima_actividad < (ahora - 72h) para "activo"/"provisionando"
+           o bien sin restricción de tiempo para "fallido" (cleanup inmediato)
+2. Por cada lote a limpiar:
+   a. UpdateItem en Lotes: estado → "vencido" (o "fallido_compensado" si ya era "fallido")
+   b. Leer palabras_adquiridas del lote
+   c. Para i = 0 to palabras_adquiridas - 1:
+        UpdateItem en Asignaciones: estado "asignada" → "liberada"
+          Condición: estado = "asignada" (idempotente)
+        UpdateItem en Lexico_Base: decrementa reservas_activas
+          Condición: reservas_activas >= 1 (impide negativos, hace el decremento idempotente)
+   d. UpdateItem en Usuarios: active_batch_id → null
+      Condición: active_batch_id = lote_id (no borra el bloqueo de un lote diferente)
+3. Procesar en bloques de 25 lotes para evitar throttling
+```
 
 ---
 
 ## 6. Frontend — Estructura y componentes
 
-**Stack:** React 18 + Vite + TypeScript  
+**Stack:** React + Vite + TypeScript. *(Las versiones exactas se confirman en T0.1; ver `specs/audit.md` §6.)*  
 **Autenticación:** `@aws-amplify/auth` v6  
-**Estilo:** Tailwind CSS (propuesto) o CSS modules — *(decisión pendiente: confirmar con Joaquin)*  
-**Identidad visual:** granate aguayo `#9E1B32` (primario), azul Titicaca `#1F4E79` (secundario), amarillo quinua `#E8A33D` (acento), verde puna `#3C7A4A` (éxito), fondo arena `#F7F1E8`. Tipografía Inter.
+**Estilo:** *(DP-13: Tailwind CSS preferido; JB confirma.)*  
+**Identidad visual:** granate `#9E1B32`, azul Titicaca `#1F4E79`, amarillo quinua `#E8A33D`, verde puna `#3C7A4A`, fondo arena `#F7F1E8`. Tipografía Inter.
 
 ### 6.1 Estructura de carpetas
 
 ```
 frontend/src/
 ├── components/
-│   ├── ui/              ← Button, Input, Badge, Modal, Spinner
+│   ├── ui/              ← Button, Input, Badge, Modal, Spinner, Alert
 │   ├── layout/          ← AppShell, Navbar, ProtectedRoute
 │   └── common/          ← CharacterPicker, AudioPlayer, ProgressBar
 ├── features/
-│   ├── auth/            ← LoginPage, ConsentPage, ProfilePage
+│   ├── auth/            ← LoginPage, ConsentPage, PrivacyPage
 │   ├── batch/           ← BatchSelectPage, BatchEndPage, useBatch
 │   ├── card/            ← CardPage, VariantsSection, CommentField
 │   ├── recorder/        ← AudioRecorder, useMediaRecorder
@@ -494,29 +870,31 @@ frontend/src/
 │       ├── audit/       ← AuditPage, ReviewCard, useReview
 │       ├── history/     ← HistoryPage, RevisionTimeline
 │       ├── lexicon/     ← LexiconPage, ImportForm, LexiconTable
-│       └── export/      ← ExportPage
+│       ├── export/      ← ExportPage, useExportJob
+│       └── users/       ← UsersPage, UserRow
 ├── services/
-│   ├── api.ts           ← cliente HTTP (fetch + token + retry)
-│   ├── s3.ts            ← subida directa por presigned URL
-│   └── idempotency.ts   ← generación y persistencia de claves por tarjeta
+│   ├── api.ts           ← cliente HTTP (token + retry)
+│   ├── s3.ts            ← subida presigned POST (FormData)
+│   └── idempotency.ts   ← localStorage por (lote_id, indice)
 ├── hooks/
 │   ├── useAuth.ts
 │   └── useCurrentBatch.ts
 ├── routes/
-│   └── index.tsx        ← React Router, rutas protegidas por grupo
+│   └── index.tsx        ← React Router v6, rutas por grupo
 ├── styles/
 │   └── tokens.css       ← variables CSS con la paleta
 └── utils/
-    ├── aymara.ts        ← insertar caracteres especiales en cursor
-    └── format.ts        ← fechas, duración de audio
+    ├── aymara.ts        ← inserción de caracteres en cursor
+    └── format.ts        ← fechas ISO, duración MM:SS
 ```
 
 ### 6.2 Pantallas y rutas
 
-| Ruta | Pantalla (mockup) | Grupos |
-|------|-------------------|--------|
-| `/login` | 01 — Ingreso con Google | Público |
-| `/consent` | 02/06 — Consentimiento y privacidad | Collaborators (sin consentimiento) |
+| Ruta | Pantalla | Grupos |
+|------|----------|--------|
+| `/login` | 01 — Login | Público |
+| `/consent` | 02 — Consentimiento | Collaborators sin consentimiento |
+| `/privacy` | 06 — Privacidad | Collaborators |
 | `/batch` | 03 — Elegir / continuar lote | Collaborators |
 | `/batch/card` | 04 — Tarjeta de traducción | Collaborators |
 | `/batch/end` | 05 — Fin de lote | Collaborators |
@@ -527,119 +905,167 @@ frontend/src/
 | `/admin/export` | 11 — Exportar dataset | Admins |
 | `/admin/history` | 12 — Historial de revisiones | Reviewers, Admins |
 
-### 6.3 Componentes críticos
+### 6.3 Componentes y servicios críticos
+
+**`idempotency.ts`**
+- Genera y persiste en `localStorage` una clave UUID por `(lote_id, indice)` bajo `idempotency:{lote_id}:{indice}`.
+- Persiste el `respuesta_id` bajo `respuesta_id:{lote_id}:{indice}` (el frontend lo genera antes de pedir la presigned URL).
+- Persiste el borrador de texto bajo `draft:{lote_id}:{indice}`.
+- Se limpia al confirmar guardado exitoso (recibir 201 de `POST /responses`).
 
 **`AudioRecorder`**
-- Usa `MediaRecorder` del navegador.
-- Estados: `idle → recording → stopped → playing`
-- Acepta `audio/webm` (Chrome/Android) y `audio/mp4` (Safari/iOS).
-- Al detener emite un `Blob` y llama a `onRecordingReady(blob)`.
-- Duración máxima: 30 s con alerta visual a los 25 s.
+- Detecta codec: `audio/webm;codecs=opus` en Chrome, `audio/mp4` en Safari.
+- Estados: `idle → recording → stopped → playing`.
+- Alerta a 25 s, detención automática a 30 s.
+- Mide duración por diferencia de tiempo de grabación.
+- Emite `onRecordingReady({ blob, durationSeg, contentType })`.
+- El Blob queda en estado del componente hasta confirmar 201.
 
-**`CharacterPicker`**
-- Botones para: `ä`, `ï`, `ü`, `'` (apóstrofo de consonantes glotalizadas).
-- Al pulsar un botón inserta el carácter en la posición del cursor del `<textarea>` referenciado vía `ref`.
+**`s3.ts`**
+- Recibe `{ url, fields, audio_key }`.
+- Construye `FormData` con `fields` primero, luego el Blob en `file`.
+- `fetch(url, { method: "POST", body: formData })`.
 
-**`ProtectedRoute`**
-- Envuelve rutas que requieren grupo específico.
-- Si el token no tiene el grupo requerido, redirige a `/login` o muestra 403.
+**`ExportPage` / `useExportJob`**
+- Llama a `POST /admin/export` → recibe `job_id`.
+- Hace polling a `GET /admin/export/{job_id}` cada 5 s hasta que `estado = "completado"` o `"error"`.
+- Muestra spinner con progreso si está disponible.
 
 **`api.ts`**
-- `baseURL` leída de variable de entorno `VITE_API_BASE_URL`.
-- Adjunta token JWT de Amplify en cada petición.
-- Reintenta automáticamente ante 5xx (máximo 3 intentos con backoff exponencial).
-- Lanza errores tipados `ApiError { status, message }`.
+- `baseURL` desde `VITE_API_BASE_URL`.
+- Token JWT de Amplify en `Authorization: Bearer`.
+- Retry ante 5xx: 3 intentos, backoff 1 s, 2 s, 4 s.
+- `ApiError { status, message, code }`.
 
 ---
 
 ## 7. Backend — Estructura y responsabilidades
 
-### 7.1 Estructura de carpetas
-
 ```
 backend/
-├── template.yaml          ← definición SAM de todos los recursos
-├── samconfig.toml         ← configuración de despliegue
+├── template.yaml
+├── samconfig.toml
 └── src/
     ├── functions/
-    │   ├── batches/       ← POST /batches, GET /batches/current
-    │   ├── responses/     ← POST /responses
-    │   ├── upload-url/    ← POST /audio-upload-url
-    │   ├── lexicon/       ← POST /admin/lexicon, POST /admin/lexicon/import
-    │   ├── reviews/       ← GET /review/next, POST /reviews, GET /reviews
-    │   ├── metrics/       ← GET /admin/metrics
-    │   ├── export/        ← POST /admin/export
-    │   ├── me/            ← GET /me, POST /consent, PUT /me/profile
-    │   └── batch-cleanup/ ← invocado por CloudWatch Events (no expuesto en API)
+    │   ├── me/
+    │   ├── batches/
+    │   ├── responses/
+    │   ├── upload-url/
+    │   ├── lexicon/
+    │   ├── reviews/
+    │   ├── metrics/
+    │   ├── export/        ← maneja HTTP (POST /admin/export, GET /admin/export/{id})
+    │   │                     y evento SQS (procesamiento del archivo)
+    │   ├── users/
+    │   └── batch-cleanup/
     └── lib/
-        ├── dynamo.ts      ← cliente DynamoDB Document Client
-        ├── s3.ts          ← presigned URL helper
-        ├── auth.ts        ← extracción y verificación de grupo desde token
-        ├── validation.ts  ← validadores reutilizables (zod)
-        ├── idempotency.ts ← verificación de clave de idempotencia en DynamoDB
-        └── errors.ts      ← clases de error tipadas + handler de respuesta
+        ├── types.ts
+        ├── dynamo.ts
+        ├── s3.ts
+        ├── auth.ts        ← requireGroup(), requireActiveAccount()
+        ├── validation.ts  ← wrapper zod
+        ├── idempotency.ts ← PutItem condicional atómico en Idempotency
+        ├── verification.ts← evaluarVerificacion()
+        └── errors.ts      ← ApiError, ValidationError → toHttpResponse()
 ```
 
-### 7.2 Convenciones
-
-- Cada función Lambda tiene su propio `package.json` o se empaqueta con `esbuild` desde `template.yaml`.
-- El runtime es Node.js 22.x (consistente con el setup actual del repositorio).
-- Los tipos de las tablas DynamoDB se definen en `lib/types.ts` y se comparten con el frontend mediante un paquete local o copia manual.
-- Las escrituras condicionales para atomicidad usan `ConditionExpression` de DynamoDB.
-- Los errores de validación retornan 400 con detalle por campo.
+**Convenciones:**
+- Runtime: `nodejs26.x`. Empaquetado con `esbuild`.
+- `TransactWriteItems` para lotes ≤ 49 elementos. Estrategia en dos fases para lotes mayores.
+- Escrituras condicionales con `ConditionExpression` para atomicidad.
+- Errores 400 con `{ "error": "...", "campos": { "campo": "motivo" } }`.
 
 ---
 
 ## 8. Infraestructura AWS — SAM
 
-### 8.1 Recursos en `template.yaml`
+### 8.1 Recursos
 
 | Recurso SAM | Tipo AWS | Notas |
 |-------------|----------|-------|
-| `AruUserPool` | `AWS::Cognito::UserPool` | Google como IdP externo |
-| `AruUserPoolClient` | `AWS::Cognito::UserPoolClient` | Para el frontend |
-| `AdminsGroup` | `AWS::Cognito::UserPoolGroup` | |
-| `ReviewersGroup` | `AWS::Cognito::UserPoolGroup` | |
-| `CollaboratorsGroup` | `AWS::Cognito::UserPoolGroup` | |
-| `AruHttpApi` | `AWS::Serverless::HttpApi` | Autorizador JWT nativo, CORS |
-| `LexicoBaseTable` | `AWS::DynamoDB::Table` | PAY_PER_REQUEST, GSI estado-index |
-| `UsuariosTable` | `AWS::DynamoDB::Table` | PAY_PER_REQUEST, GSI cognito_sub-index |
-| `LotesTable` | `AWS::DynamoDB::Table` | PAY_PER_REQUEST, GSI user_id-index |
-| `RespuestasTable` | `AWS::DynamoDB::Table` | PAY_PER_REQUEST, 2 GSI |
-| `RevisionesTable` | `AWS::DynamoDB::Table` | PAY_PER_REQUEST, 2 GSI |
-| `AudioBucket` | `AWS::S3::Bucket` | BlockPublicAccess, SSE-S3, CORS |
-| `BatchCleanupRule` | `AWS::Events::Rule` | Cron cada hora → `BatchCleanupFunction` |
-| Lambda (8 funciones) | `AWS::Serverless::Function` | Variables de entorno desde parámetros |
+| `AruUserPool` | `AWS::Cognito::UserPool` | Google IdP, sin contraseña |
+| `AruUserPoolDomain` | `AWS::Cognito::UserPoolDomain` | Dominio Hosted UI |
+| `AruGoogleIdP` | `AWS::Cognito::UserPoolIdentityProvider` | ProviderType: Google. Secret via script post-deploy. |
+| `AruUserPoolClient` | `AWS::Cognito::UserPoolClient` | Sin secret, flujo code, callbacks definidos |
+| `AdminsGroup` / `ReviewersGroup` / `CollaboratorsGroup` | `AWS::Cognito::UserPoolGroup` | |
+| `AruHttpApi` | `AWS::Serverless::HttpApi` | JWT nativo, CORS por entorno |
+| `LexicoBaseTable` | `AWS::DynamoDB::Table` | PAY_PER_REQUEST, GSI `estado-creado_en-index` |
+| `UsuariosTable` | `AWS::DynamoDB::Table` | PAY_PER_REQUEST, GSI `cognito_sub-index`, `estado_verificacion-index` |
+| `LotesTable` | `AWS::DynamoDB::Table` | PAY_PER_REQUEST, GSI `user_id-estado-index`, `estado-ultima_actividad-index` |
+| `AsignacionesTable` | `AWS::DynamoDB::Table` | PAY_PER_REQUEST, PK `user_id` + SK `palabra_id` |
+| `RespuestasTable` | `AWS::DynamoDB::Table` | PAY_PER_REQUEST, GSI `estado_revision-timestamp-index` (ALL), `palabra_id-timestamp-index` (INCLUDE) |
+| `RevisionesTable` | `AWS::DynamoDB::Table` | PAY_PER_REQUEST, GSI `respuesta_id-fecha-index`, `revisor_id-fecha-index` |
+| `IdempotencyTable` | `AWS::DynamoDB::Table` | PAY_PER_REQUEST, PK `idempotency_key`, TTL en `expires_at` (N, epoch seconds) |
+| `AudioBucket` | `AWS::S3::Bucket` | BlockPublicAccess, SSE-S3, CORS POST+GET |
+| `ExportQueue` | `AWS::SQS::Queue` | RedrivePolicy → ExportDLQ |
+| `ExportDLQ` | `AWS::SQS::Queue` | Dead-letter queue |
+| `BatchCleanupRule` | `AWS::Events::Rule` | `rate(1 hour)` → BatchCleanupFunction |
+| `MeFunction` | `AWS::Serverless::Function` | |
+| `BatchesFunction` | `AWS::Serverless::Function` | |
+| `ResponsesFunction` | `AWS::Serverless::Function` | |
+| `UploadUrlFunction` | `AWS::Serverless::Function` | |
+| `LexiconFunction` | `AWS::Serverless::Function` | Timeout 30 s |
+| `ReviewsFunction` | `AWS::Serverless::Function` | |
+| `MetricsFunction` | `AWS::Serverless::Function` | |
+| `ExportFunction` | `AWS::Serverless::Function` | Timeout 300 s (5 min); evento HTTP + SQS |
+| `UsersFunction` | `AWS::Serverless::Function` | |
+| `BatchCleanupFunction` | `AWS::Serverless::Function` | Timeout 60 s |
 
-### 8.2 Outputs del stack (consumidos por el frontend)
+**Total: 10 Lambdas, 7 tablas DynamoDB, 1 bucket S3, 2 colas SQS.**
+
+### 8.2 Outputs del stack
 
 | Output | Descripción |
 |--------|-------------|
 | `ApiBaseUrl` | URL base del HTTP API |
-| `UserPoolId` | ID del User Pool de Cognito |
+| `UserPoolId` | ID del User Pool |
 | `UserPoolClientId` | Client ID para el frontend |
-| `AudioBucketName` | Nombre del bucket de audio |
+| `CognitoHostedUIDomain` | Dominio Hosted UI |
+| `AudioBucketName` | Nombre del bucket |
+| `ExportQueueUrl` | URL de la cola de exportación |
 
-### 8.3 IAM — Principio de mínimo privilegio
+### 8.3 IAM — Mínimo privilegio
 
-- Cada Lambda tiene su propio rol IAM con permisos específicos.
-- `BatchCleanupFunction`: `dynamodb:Query`, `dynamodb:UpdateItem` en Lotes y Lexico_Base.
-- `UploadUrlFunction`: `s3:PutObject` en `AudioBucket` con prefijo `audios/*`.
-- `ExportFunction`: `dynamodb:Scan` en Respuestas, `s3:PutObject` en prefijo `exports/*`.
-- `MeFunction`: `dynamodb:GetItem`, `dynamodb:PutItem`, `dynamodb:UpdateItem` en Usuarios.
-- Ninguna Lambda tiene `dynamodb:*` ni `s3:*` globales.
-- Ninguna clave de acceso AWS se guarda en el repositorio; el despliegue usa el perfil AWS CLI del desarrollador o CI/CD.
+| Lambda | DynamoDB | S3 |
+|--------|----------|----|
+| `MeFunction` | GetItem/PutItem/UpdateItem en Usuarios; Query en GSI cognito_sub-index | — |
+| `BatchesFunction` | GetItem en Usuarios (estado_cuenta); Query en Asignaciones (PK user_id); PutItem en Lotes; PutItem en Asignaciones; Query+UpdateItem en Lexico_Base; UpdateItem en Usuarios (active_batch_id); TransactWriteItems | — |
+| `ResponsesFunction` | PutItem en Idempotency (condicional); PutItem en Respuestas; UpdateItem en Lotes; UpdateItem en Asignaciones; UpdateItem en Usuarios; UpdateItem en Lexico_Base; GetItem en Usuarios (variante_dialectal); PutItem en Revisiones (aprobación automática) | s3:GetObject en `audios/*` (HeadObject) |
+| `UploadUrlFunction` | — | s3:PutObject en `audios/*` (para firmar la presigned POST) |
+| `LexiconFunction` | PutItem/BatchWriteItem/UpdateItem/Query en Lexico_Base | — |
+| `ReviewsFunction` | Query+UpdateItem en Respuestas; PutItem en Revisiones; Query en Revisiones (GSI); UpdateItem en Lexico_Base; UpdateItem en Usuarios; GetItem en Usuarios | s3:GetObject en `audios/*` (presigned GET) |
+| `MetricsFunction` | Query en Respuestas (GSI estado_revision-timestamp-index) | — |
+| `ExportFunction` | Query en Respuestas (GSI estado_revision-timestamp-index) | s3:PutObject en `exports/*`; s3:GetObject en `exports/jobs/*` y `exports/*` |
+| `UsersFunction` | Query en Usuarios (GSI estado_verificacion-index); Scan en Usuarios (sin filtro); UpdateItem en Usuarios | — |
+| `BatchCleanupFunction` | Query en Lotes (GSI estado-ultima_actividad-index); UpdateItem en Lotes; UpdateItem en Asignaciones; UpdateItem en Lexico_Base; UpdateItem en Usuarios (active_batch_id) | — |
 
-### 8.4 Parámetros de despliegue (`samconfig.toml`)
+**MeFunction** también necesita: `cognito-idp:AdminAddUserToGroup` en el User Pool.
 
+**Secreto Google OAuth:** en SSM Parameter Store como SecureString `/aru/google/client_secret`. El script `scripts/configure-google-idp.sh` lo lee y configura el IdP vía `aws cognito-idp update-identity-provider`. Nunca en el template SAM ni en variables de entorno sin cifrar.
+
+### 8.4 Estrategia de despliegue
+
+```bash
+# Backend
+cd backend
+sam build          # o sam build --use-container
+sam deploy         # usa samconfig.toml, pide confirmación del changeset
+
+# Post-deploy
+./scripts/configure-google-idp.sh aru-prod us-east-2
+./scripts/load-env.sh aru-prod > frontend/.env.local
+```
+
+**`samconfig.toml` actualizado:**
 ```toml
 [default.deploy.parameters]
-stack_name = "aru-prod"
-region = "us-east-2"
-confirm_changeset = true
-resolve_s3 = true
-s3_prefix = "aru"
-capabilities = "CAPABILITY_IAM"
+stack_name         = "aru-prod"
+region             = "us-east-2"
+confirm_changeset  = true
+resolve_s3         = true
+s3_prefix          = "aru"
+capabilities       = "CAPABILITY_IAM"
+parameter_overrides = "Environment=prod BatchExpiryHours=72 AudioPresignedTtl=900 FrontendOrigin=https://<amplify-domain>"
 ```
 
 ---
@@ -648,44 +1074,59 @@ capabilities = "CAPABILITY_IAM"
 
 | Capa | Control |
 |------|---------|
-| Transporte | HTTPS obligatorio en Amplify y API Gateway |
-| Autenticación | Cognito JWT, validado por API Gateway antes de llegar a Lambda |
-| Autorización | Cada Lambda verifica el grupo en `cognito:groups` del token |
-| Bucket S3 | Acceso público bloqueado; solo presigned URLs con TTL ≤ 15 min |
-| DynamoDB Usuarios | IAM: solo las Lambdas `me` y `export` tienen acceso |
-| Exportación | La Lambda de exportación filtra explícitamente `email`, `nombre`, `cognito_sub` antes de escribir el archivo |
-| Repositorio | `.gitignore` incluye `.env*`; los outputs de SAM se cargan desde variables de entorno en el frontend |
-| Validación de entrada | Todos los bodies se validan con zod antes de tocar DynamoDB |
+| Transporte | HTTPS obligatorio. API Gateway no expone HTTP. |
+| Autenticación | JWT validado por API Gateway antes de cualquier Lambda. |
+| Autorización | Cada Lambda verifica grupo en `cognito:groups`. El frontend solo refuerza visualmente. |
+| Asignación de grupos | Solo `me` puede asignar `Collaborators` vía `AdminAddUserToGroup`. Los grupos superiores se asignan manualmente. |
+| Bucket S3 | Block Public Access. Presigned POST con `content-length-range` máx 10 MB. Presigned GET con TTL ≤ 15 min (auditoría) o 1 h (exportación). |
+| Tabla Usuarios | IAM: acceso restringido a `me`, `batches` (GetItem), `responses` (GetItem), `reviews`, `users`, `export`. |
+| Validación del audio | `HeadObject` en `responses` antes de guardar. La clave S3 incluye `speaker_uuid` del token. |
+| Idempotencia | `PutItem` condicional atómico. Sin ventana de race entre Query y PutItem. |
+| Reserva de auditoría | `en_revision_por` y condición `estado_revision = "pendiente"` en el `UpdateItem` de reserva. |
+| Exportación | Filtrado explícito de `email`, `nombre`, `cognito_sub`. Solo datos de `Respuestas`. |
+| Repositorio | `.gitignore` cubre `.env*`, credenciales. Secretos en Parameter Store. |
+| Entrada | Todos los bodies validados con zod. |
+| Lotes | Bloqueo atómico por usuario via `active_batch_id` en `Usuarios`. |
 
 ---
 
 ## 10. Monitoreo y costos
 
-| Herramienta | Uso |
-|-------------|-----|
-| AWS Budgets | Alerta cuando el gasto acumulado supera USD 15 (alerta temprana) y USD 19 (crítica). Umbral absoluto mensual. |
-| CloudWatch Logs | Logs automáticos de cada Lambda; retención de 7 días para minimizar costos. |
-| CloudWatch Alarms | Alarma si tasa de errores 5xx de cualquier Lambda supera el 5 % en 5 minutos. |
-| DynamoDB modo bajo demanda | Sin costos de capacidad aprovisionada; solo se paga por lecturas/escrituras reales. |
+| Herramienta | Configuración |
+|-------------|---------------|
+| AWS Budgets | USD 15 (alerta temprana) y USD 19 (crítica). Umbral absoluto mensual. Email del equipo. Budgets alerta pero **no detiene** el consumo automáticamente. |
+| CloudWatch Logs | Retención: 7 días en todas las funciones. |
+| CloudWatch Alarms | Separadas por función: `{Nombre}Function-Errors > 5% en 5 min`. Alarm adicional para `ExportFunction` por duración > 240 s. |
+| API Gateway | Logs de acceso en nivel ERROR. Metric `5XXError` separada de los errores Lambda. |
 
-**Estimación de costos en desarrollo (< 1.000 usuarios activos):**
-- Lambda: prácticamente USD 0 (capa gratuita cubre 1 M invocaciones/mes).
-- DynamoDB: < USD 1/mes con tráfico bajo.
-- S3: < USD 0.50/mes para los primeros 10.000 audios (≈ 50 GB a ~5 MB por audio).
-- Cognito: gratuito hasta 50.000 MAU.
-- API Gateway HTTP API: USD 1 por millón de solicitudes.
+**Estimación de costos — tres escenarios:**
+
+| Servicio | Desarrollo (< 1.000 resp.) | 50.000 respuestas | 100.000 respuestas |
+|----------|---------------------------|-------------------|-------------------|
+| Lambda | ~USD 0 | ~USD 0 | ~USD 0.20 |
+| DynamoDB | < USD 0.50 | ~USD 2 | ~USD 4 |
+| S3 (almacenamiento) | < USD 0.10 | USD 1.15–5.75 *(50–250 GB)* | USD 2.30–11.50 *(100–500 GB)* |
+| S3 (solicitudes) | negligible | ~USD 0.20 | ~USD 0.40 |
+| Cognito | Gratuito | Gratuito | Gratuito (< 50k MAU) |
+| API Gateway HTTP | ~USD 0 | ~USD 0.10 | ~USD 0.20 |
+| CloudWatch Logs | < USD 0.50 | < USD 0.50 | < USD 0.50 |
+| SQS (exportación) | negligible | negligible | negligible |
+| **Total estimado** | **< USD 2** | **USD 4–9** | **USD 7–17** |
+
+> El escenario de 100.000 respuestas puede acercarse al límite de USD 20 dependiendo del tamaño promedio de los audios. El rango USD 7–17 asume audios de 1–5 MB promedio. Las alertas de Budgets a USD 15 y USD 19 permiten reaccionar antes de agotarlo.
 
 ---
 
 ## 11. Decisiones de diseño pendientes
 
-| Decisión | Estado | Responsable |
-|----------|--------|-------------|
-| Framework CSS del frontend (Tailwind vs CSS modules) | Pendiente | Joaquin Bermejo |
-| Alojamiento frontend: Amplify Hosting vs S3+CloudFront | Pendiente | Sebastián Chacón |
-| Gestión de tipos compartidos frontend/backend (paquete local vs copia) | Pendiente | Leonardo + Joaquin |
-| Runtime Node.js: el repositorio actual usa 22.x pero el PRD indica 20.x. Se propone mantener 22.x. | Pendiente confirmación | Sebastián Chacón |
-| Estrategia de testing: Jest + Testing Library (propuesto) | Pendiente | Todo el equipo |
-| Variables de entorno del frontend: `.env.local` manual vs script que lea outputs SAM | Pendiente | Sebastián + Joaquin |
+Ver `specs/requirements.md` §8 para la lista completa. Las que afectan directamente la implementación:
 
-> **Contradicción identificada entre documentos:** el PRD (sección 7) indica Node.js 20 como runtime, pero el `template.yaml` del repositorio ya usa Node.js 22.x. Se recomienda usar 22.x (LTS activo) y actualizar el PRD. Sebastián debe confirmar antes de la Entrega 1.
+| ID | Decisión | Impacto técnico |
+|----|----------|----------------|
+| DP-1 | Node.js 26.x — validar compatibilidad (SC + LC) | `template.yaml`, herramientas de build |
+| DP-3 | N_objetivo=3, N_máx=5, α=1 — confirmar | Variable de entorno `N_MAX`, lógica de selección |
+| DP-5 | Umbral verificación ≥18/20 — confirmar | `lib/verification.ts` |
+| DP-6 | Duración reserva auditoría = 10 min — confirmar | Lambda `reviews`, campo `en_revision_hasta` |
+| DP-8 | Aprobación automática para verificados — confirmar | Lambda `responses`, tabla `Revisiones` |
+| DP-12 | Amplify Hosting — SC confirma formalmente | Proceso de despliegue |
+| DP-13 | Tailwind CSS — JB confirma formalmente | `frontend/package.json` |
