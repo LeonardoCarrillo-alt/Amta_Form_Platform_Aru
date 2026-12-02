@@ -421,7 +421,7 @@ Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarroll
 | GSI Lotes (dos) | `user_id-estado-index`, `estado-ultima_actividad-index` | T1.2, T3.1, T3.2 | ✓ |
 | IdempotencyTable TTL en N | §3.7 `expires_at` tipo N | T2.1 (lib/idempotency.ts) | ✓ |
 | Presigned POST | §2.5 flujo de subida | T2.3, T3.6 | ✓ |
-| SQS VisibilityTimeout | §2.6 360 s | T1.6 | ✓ |
+| SQS VisibilityTimeout | §2.6 1800 s (corregido) | T1.6 (corregido) | ✓ |
 | Batch-cleanup tres Queries | §5.5 | T3.2 | ✓ |
 | Búsqueda por frase | §4.5 GET /reviews | T4.1 | ✓ |
 | T0.5 inicialización SAM | — | T0.5 | ✓ |
@@ -429,10 +429,87 @@ Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarroll
 
 ---
 
-## 9. Historial de cambios de esta auditoría
+## 4b. Hallazgos adicionales — revisión final v1.4
+
+### A-31 — Idempotencia de POST /responses no era atómica
+- **Severidad:** Alta
+- **Descripción:** Un `PutItem` condicional en `Idempotency` seguido de operaciones separadas en `Respuestas`, `Lotes`, `Asignaciones`, `Lexico_Base` y `Usuarios` no es atómico. Un fallo entre el primer `PutItem` y los siguientes deja una clave registrada sin respuesta, impidiendo reintentar.
+- **Corrección:** toda la operación usa una única `TransactWriteItems` con 6 acciones (normal) u 8 (con DP-8 aprobado). La condición `attribute_not_exists(idempotency_key)` dentro de la transacción es la garantía real. Si la transacción falla en una acción que no sea idempotencia, la clave no queda registrada y el cliente puede reintentar.
+- **Estado:** `Corregido documentalmente` — VT-9 actualizado.
+- **Responsable de validación:** LC (T3.3)
+
+### A-32 — Compensación de lotes no era atómica entre Asignaciones y Lexico_Base
+- **Severidad:** Alta
+- **Descripción:** El batch-cleanup actualizaba Asignaciones y Lexico_Base en operaciones separadas. Un fallo entre ambas podía dejar una asignación liberada pero su reserva sin decrementar (o viceversa).
+- **Corrección:** se usa `TransactWriteItems` con dos acciones por par: cambio de estado en Asignaciones (condición `estado = "asignada"`) y decremento en Lexico_Base (condición `reservas_activas >= 1`). El `active_batch_id` del usuario se limpia solo después de completar todas las compensaciones.
+- **Estado:** `Corregido documentalmente`
+- **Responsable de validación:** LC (T3.2)
+
+### A-33 — Contadores de verificación no identificaban las primeras 20 respuestas
+- **Severidad:** Alta
+- **Descripción:** La condición `primeras_revisiones_completadas < 20` en `POST /reviews` no garantizaba que la respuesta revisada fuera de las primeras 20 del colaborador. Las re-revisiones podían incrementar el contador dos veces.
+- **Corrección:** se añaden tres campos: `orden_colaborador` y `ciclo_verificacion` en `Respuestas`, y `orden_verificacion_ciclo` en `Usuarios`. El campo `contada_en_verificacion` en `Respuestas` evita el doble conteo mediante `UpdateItem` condicional.
+- **Estado:** `Corregido documentalmente`
+- **Responsable de validación:** LC (T4.1)
+
+### A-34 — `texto_es` ausente en Revisiones impedía la búsqueda por frase
+- **Severidad:** Media
+- **Descripción:** §4.5 usaba `contains(texto_es, :frase)` en `GET /reviews`, pero la tabla `Revisiones` no tenía el campo `texto_es` ni los GSIs proyectaban ese atributo.
+- **Corrección:** `texto_es` desnormalizado en `Revisiones` al crear el registro. Los GSIs `revisor_id-fecha-index` y `respuesta_id-fecha-index` usan proyección `ALL`.
+- **Estado:** `Corregido documentalmente`
+
+### A-35 — Consulta de colaboradores activos inválida en DynamoDB
+- **Severidad:** Alta
+- **Descripción:** §4.6 y T6.1 usaban `Query` con `timestamp >= (ahora - 24h)` en el GSI `estado_revision-timestamp-index`. Este GSI tiene `estado_revision` como PK y `timestamp` como SK. No se puede consultar el SK sin especificar el PK. Una Query con solo condición de SK no es válida.
+- **Corrección:** tres Queries separadas (una por cada valor de `estado_revision`: `"pendiente"`, `"aprobada"`, `"rechazada"`), cada una con `KeyConditionExpression: estado_revision = :e AND timestamp >= :t`. Los `speaker_uuid` se acumulan y deduplicан entre las tres.
+- **Estado:** `Corregido documentalmente`
+- **Responsable de validación:** LC (T6.1)
+
+### A-36 — Exportación no era reanudable y la URL de descarga podía quedar obsoleta
+- **Severidad:** Alta
+- **Descripción:** §4.7 describía el procesamiento como una única ejecución de Lambda (300 s), sin checkpoints ni mecanismo de continuación. Para 100.000 registros esto podía no ser suficiente. Además, la URL presigned GET se almacenaba en el job state, lo que la hacía inaccesible después de 1 hora.
+- **Corrección:** procesamiento reanudable por lotes de 10.000 registros con checkpoints (`last_evaluated_key`, `upload_id`, `parts`) en el job state. La Lambda encola un mensaje de continuación cuando quedan más registros. `GET /admin/export/{job_id}` genera una nueva presigned GET URL en el momento de la consulta; solo se almacena la `s3_key`.
+- **Estado:** `Corregido documentalmente`
+- **Responsable de validación:** LC (T6.2)
+
+### A-37 — API de Amplify v5 usada en un stack v6
+- **Severidad:** Media
+- **Descripción:** §2.1 y §5.1 usaban `Auth.currentAuthenticatedUser({ bypassCache: true })`, que es la API de Amplify v4/v5. El stack usa `@aws-amplify/auth` v6 cuya API es distinta.
+- **Corrección:** reemplazado por `fetchAuthSession({ forceRefresh: true })` importado de `aws-amplify/auth`.
+- **Estado:** `Corregido documentalmente`
+- **Responsable de validación:** JB (T3.4)
+
+### A-38 — DP-8 descrito como activo cuando es una decisión pendiente
+- **Severidad:** Media
+- **Descripción:** §4.3 describía la aprobación automática para colaboradores verificados como si fuera el comportamiento por defecto, usando `muestreo_contador % 10 == 1`. DP-8 todavía está pendiente de aprobación del equipo.
+- **Corrección:** la aprobación automática está deshabilitada por defecto (`ENABLE_AUTO_APPROVE=false`). Solo se activa cuando DP-8 esté aprobado y se configure la variable de entorno. Las acciones 7 y 8 de la `TransactWriteItems` solo se incluyen con DP-8 habilitado.
+- **Estado:** `Corregido documentalmente`
+
+---
+
+## 10. Validaciones técnicas actualizadas
+
+| ID | Validación | Estado |
+|----|-----------|--------|
+| VT-1 | `nodejs26.x` disponible en Lambda us-east-2 y compatible con esbuild/ts-jest | `Pendiente de validación técnica` (T0.3) |
+| VT-2 | TransactWriteItems ≤ 100 acciones y ≤ 4 MB para lotes de 49 | `Pendiente de validación técnica` (T3.1) |
+| VT-3 | Bloqueo atómico por usuario: dos peticiones paralelas → un solo lote | `Pendiente de validación técnica` (T3.1) |
+| VT-4 | Presigned POST funciona desde Chrome Android y Safari iOS | `Pendiente de validación técnica` (T3.6) |
+| VT-5 | HeadObject con permisos IAM correctos | `Pendiente de validación técnica` (T3.3) |
+| VT-6 | Script `configure-google-idp.sh` configura IdP y token incluye grupos | `Pendiente de validación técnica` (T1.1b) |
+| VT-7 | ExportFunction procesa 100.000 registros con procesamiento reanudable | `Pendiente de validación técnica` (T6.2) — diseño revisado a reanudable |
+| VT-8 | batch-cleanup solo libera asignaciones en estado `"asignada"` | `Pendiente de validación técnica` (T3.2) |
+| VT-9 | TransactWriteItems en `POST /responses` es atómica (incluye idempotencia y respuesta) | `Pendiente de validación técnica` (T3.3) |
+| VT-10 | Liberación de reserva en `POST /responses` no produce carreras con batch-cleanup | `Pendiente de validación técnica` (T3.3, T3.2) |
+| VT-11 | Condición `estado_revision = "pendiente"` en `GET /review/next` impide reservar muestra ya revisada | `Pendiente de validación técnica` (T4.1) |
+| VT-12 | SQS VisibilityTimeout = 1800 s suficiente para ExportFunction de 300 s | `Pendiente de validación técnica` (T1.6, T6.2) |
+| VT-13 | `fetchAuthSession({ forceRefresh: true })` funciona en Amplify v6 para renovar claims de grupo | `Pendiente de validación técnica` (T3.4) |
+| VT-14 | Tres Queries separadas en T6.1 correctas para colaboradores activos en 24 h | `Pendiente de validación técnica` (T6.1) |
+
+---
 
 | Versión | Cambios |
 |---------|---------|
 | v1.0–v1.2 | Versiones intermedias. Hallazgos A-01 a A-12. |
 | v1.3 | Reconstruido tras eliminación accidental. Hallazgos A-01 a A-20. |
-| v1.4 | Versión actual. Añadidos hallazgos A-21 a A-30. Corregida afirmación errónea sobre Node.js 26 (hallazgo A-13 revertido). Verificación cruzada de los cinco documentos. Añadido estado del repositorio real. |
+| v1.4 (rev. final) | Hallazgos A-31 a A-45. Corregida idempotencia de respuestas a `TransactWriteItems` atómica. Corregida compensación de lotes (atómica por par asignación-reserva, `active_batch_id` limpiado solo al finalizar). Añadidos campos `orden_colaborador`, `ciclo_verificacion`, `contada_en_verificacion` en `Respuestas` y `orden_verificacion_ciclo` en `Usuarios`. Añadido `texto_es` y proyección ALL en GSIs de `Revisiones`. Corregida API de Amplify v6 (`fetchAuthSession`). Corregida consulta de métricas de colaboradores activos (tres Queries separadas). Exportación reanudable con checkpoints. URL de descarga regenerable por consulta. SQS VisibilityTimeout = 1800 s. Escaneado de secretos con Gitleaks. DP-8 deshabilitado por defecto. Ruta canónica frontend y entornos dev/prod separados. |

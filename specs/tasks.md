@@ -14,11 +14,19 @@
 **Cambios respecto a v1.3:**
 - Añadida T0.5 (inicialización SAM — SC).
 - Corregida T0.3 (Node.js 26.x — Active LTS, disponible en Lambda).
-- Corregida T3.2 (Queries separadas por estado, no IN en PK).
-- Corregida T6.1 (ventana 24 h real, no inicio del día).
-- Corregida T6.2 (visibility timeout SQS coherente con timeout Lambda; procesamiento idempotente).
-- Separada exportación básica (P0) de dashboard (P1) en T6.3.
-- Corregida T7.1 (escaneo más amplio de secretos).
+- Corregida T0.4/T0.5 (entorno `aru-dev` para desarrollo; `aru-prod` separado).
+- Corregida T1.6 (SQS VisibilityTimeout = 1800 s; Event Source Mapping en T6.2).
+- Corregida T1.7 (EventBridge sin dependencia circular).
+- Corregida T1.8 (ruta canónica `plataforma_Amta/frontend/`).
+- Corregida T3.2 (Queries separadas por estado; liberación atómica de asignación-reserva; `active_batch_id` limpiado solo al finalizar compensación).
+- Corregida T3.3 (idempotencia y respuesta en misma `TransactWriteItems`; DP-8 deshabilitado por defecto; `orden_colaborador` y `ciclo_verificacion`).
+- Corregida T3.4 (Amplify v6: `fetchAuthSession({ forceRefresh: true })`).
+- Corregida T4.1 (contadores de verificación con `orden_colaborador`, `ciclo_verificacion`, `contada_en_verificacion`; `texto_es` en Revisiones).
+- Corregida T6.1 (tres Queries separadas para colaboradores activos; muestras pendientes como métrica explícita).
+- Corregida T6.2 (exportación reanudable con checkpoints; URL generada en cada consulta GET, no almacenada; Event Source Mapping aquí).
+- Corregida T6.3 (URL regenerable en cada consulta).
+- Separada exportación básica P0 (T6.3) de dashboard P1 (T6.4).
+- Corregida T7.1 (Gitleaks para escaneo de secretos).
 - Corregida T7.3 (tamaños de lote válidos mínimo 10).
 
 ---
@@ -101,9 +109,10 @@
 | Archivos | `backend/samconfig.toml` |
 
 **Criterios de aceptación:**
-- `stack_name = "aru-prod"`, `region = "us-east-2"`.
-- `parameter_overrides` incluye `Environment`, `BatchExpiryHours`, `AudioPresignedTtl`, `FrontendOrigin`.
 - `sam validate --lint` retorna 0 errores.
+- `stack_name = "aru-dev"` (entorno de desarrollo), `region = "us-east-2"`.
+- `parameter_overrides` incluye `Environment=dev`, `BatchExpiryHours`, `AudioPresignedTtl`, `FrontendOrigin`.
+- El perfil de producción (`aru-prod`) queda separado en la sección `[prod.deploy.parameters]`.
 
 ---
 
@@ -124,7 +133,7 @@ La tarea incluye:
 1. Reemplazar `backend/template.yaml` con el esqueleto Aru v1.4: `Transform: AWS::Serverless-2016-10-31`, descripción, `Globals`, `Parameters` (Environment, BatchExpiryHours, AudioPresignedTtl, FrontendOrigin, NMax), `Outputs` (ApiBaseUrl, UserPoolId, UserPoolClientId, CognitoHostedUIDomain, AudioBucketName, ExportQueueUrl).
 2. El esqueleto no incluye todavía los 10 Lambdas completos. Incluye la estructura de los recursos y los placeholders necesarios para que LC pueda añadir las funciones sin modificar la estructura de Outputs ni parámetros.
 3. Crear la estructura de carpetas `backend/src/functions/` y `backend/src/lib/` vacías (sin código).
-4. Actualizar `backend/samconfig.toml` con `stack_name = "aru-prod"`, `region = "us-east-2"`.
+4. Actualizar `backend/samconfig.toml` con `stack_name = "aru-dev"` para el entorno de desarrollo, `region = "us-east-2"`. El perfil de producción (`aru-prod`) se configura por separado en la sección `[prod.deploy.parameters]`.
 5. Ejecutar `sam validate --lint` sobre el esqueleto vacío y confirmar que pasa.
 
 **Criterios de aceptación:**
@@ -278,11 +287,11 @@ La tarea incluye:
 | Dependencias | T0.5 |
 | Archivos | `backend/template.yaml` |
 
-**Descripción:** `ExportQueue` con `VisibilityTimeout: 360` (mayor que el timeout de ExportFunction de 300 s), retención 24 h. `ExportDLQ` con `maxReceiveCount: 3`. Output `ExportQueueUrl`.
+**Descripción:** `ExportQueue` con `VisibilityTimeout: 1800` (30 minutos — mayor que el timeout de ExportFunction de 300 s, con margen para reintentos y latencia variable de SQS), retención 24 h. `ExportDLQ` con `maxReceiveCount: 3`. Output `ExportQueueUrl`. El Event Source Mapping que conecta esta cola con `ExportFunction` se define en T6.2, cuando la función exista, para evitar dependencias circulares.
 
 **Criterios de aceptación:**
 - `sam validate` pasa.
-- `VisibilityTimeout = 360 s` (> timeout de ExportFunction).
+- `VisibilityTimeout = 1800 s` (30 min > timeout de ExportFunction de 300 s).
 - `ExportFunction` está configurada con el evento SQS.
 
 ---
@@ -301,7 +310,7 @@ La tarea incluye:
 - Budgets: alertas a USD 15 y USD 19 al email del equipo.
 - CloudWatch: una alarm por función Lambda (tasa de errores > 5 % en 5 min). Alarm separada para `ExportFunction` (duración > 240 s). `API-5XXError` como métrica independiente de API Gateway.
 - Retención de logs: 7 días.
-- `BatchCleanupRule` EventBridge `rate(1 hour)` → `BatchCleanupFunction`.
+- `BatchCleanupRule` EventBridge `rate(1 hour)` definida en esta tarea. La regla apunta a `BatchCleanupFunction` (definida en T3.2). Para evitar dependencia circular, la regla se define con `!GetAtt BatchCleanupFunction.Arn` y SAM resuelve la referencia en el mismo template. T3.2 debe estar en el mismo template para que la referencia funcione — no en un stack separado.
 
 ---
 
@@ -316,10 +325,11 @@ La tarea incluye:
 | Dependencias | T1.1a, T1.4 |
 | Archivos | `scripts/load-env.sh`, `README.md` |
 
-**Descripción:** Script bash que lee los outputs del stack SAM y genera `frontend/.env.local` con las cuatro variables requeridas. No duplicar con T1.1b.
+**Descripción:** Script bash que lee los outputs del stack SAM y genera `plataforma_Amta/frontend/.env.local` (ruta canónica actual; actualizar si T0.1 cambia la ubicación) con las cuatro variables requeridas. No duplicar con T1.1b.
 
 **Criterios de aceptación:**
-- `load-env.sh <stack-name>` genera `frontend/.env.local` con `VITE_API_BASE_URL`, `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_USER_POOL_CLIENT_ID`, `VITE_COGNITO_HOSTED_UI_DOMAIN`.
+- `load-env.sh <stack-name>` genera `plataforma_Amta/frontend/.env.local` (ruta canónica actual del repositorio) con `VITE_API_BASE_URL`, `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_USER_POOL_CLIENT_ID`, `VITE_COGNITO_HOSTED_UI_DOMAIN`.
+- Si T0.1 cambia la ruta del frontend, actualizar el script.
 - `.env.local` está en `.gitignore`.
 
 ---
@@ -476,16 +486,18 @@ La tarea incluye:
 | Dependencias | T2.1, T1.2, T1.7 |
 | Archivos | `backend/src/functions/batch-cleanup/` |
 
-**Descripción:** Realiza **tres Queries separadas** en el GSI `estado-ultima_actividad-index` — una para `estado = "activo"`, otra para `"provisionando"` y otra para `"fallido"`. DynamoDB `KeyConditionExpression` no soporta `IN` en partition key. Las Queries de "activo" y "provisionando" filtran `ultima_actividad < (ahora - 72h)`. La de "fallido" no tiene restricción de tiempo. Por cada lote: actualizar estado, liberar solo asignaciones en estado `"asignada"` (condición `estado = "asignada"`), decrementar `reservas_activas` con condición `>= 1`, limpiar `active_batch_id` en Usuarios con condición `active_batch_id = lote_id`. Procesar en bloques de 25.
+**Descripción:** Realiza **tres Queries separadas** en el GSI `estado-ultima_actividad-index` — una para `estado = "activo"`, otra para `"provisionando"` y otra para `"fallido"`. DynamoDB `KeyConditionExpression` no soporta `IN` en partition key. Las Queries de "activo" y "provisionando" filtran `ultima_actividad < (ahora - 72h)`. La de "fallido" no tiene restricción de tiempo. Por cada lote: (1) marcar el Lote como `"vencido"` o `"fallido_compensado"` con condición de estado; (2) para cada par `(user_id, palabra_id)` correspondiente a las primeras `palabras_adquiridas` posiciones, ejecutar **`TransactWriteItems` atómico** con dos acciones: cambiar Asignaciones de `"asignada"` a `"liberada"` (condición `estado = "asignada"`) y decrementar `reservas_activas` en Lexico_Base (condición `>= 1`); (3) **solo después de completar todas las compensaciones**: limpiar `active_batch_id` en Usuarios (condición `active_batch_id = lote_id`). Procesar en sub-bloques de 24 pares por transacción.
 
 **Criterios de aceptación:**
 - Lote activo con 73 h de inactividad → estado `"vencido"`.
-- Solo las asignaciones en estado `"asignada"` se liberan.
+- Solo las asignaciones en estado `"asignada"` se liberan; las `"respondida"` y `"saltada"` no se tocan.
 - `reservas_activas` no llega a valores negativos.
-- Idempotente: ejecutar dos veces sobre el mismo lote no produce cambios incorrectos.
+- Idempotente: ejecutar dos veces sobre el mismo lote no produce cambios incorrectos ni decrementos dobles.
+- El cambio de estado en Asignaciones y el decremento en Lexico_Base ocurren atómicamente (misma `TransactWriteItems`).
+- `active_batch_id` del usuario se limpia **solo** después de compensar todas las reservas del lote.
 - Lotes `"fallido"` → `"fallido_compensado"`.
 
-**Pruebas:** Test de lote de 72:30 h (no limpia) y 73 h (limpia); test de idempotencia.
+**Pruebas:** Test con lote de 72:30 h (no limpia) y 73 h (limpia); test de idempotencia; test de que un lote fallido a mitad de compensación no deja `active_batch_id = null` prematuramente.
 
 **DoD:** Tests pasan; invocable con `sam local invoke`.
 
@@ -501,15 +513,18 @@ La tarea incluye:
 | Dependencias | T2.1, T2.3, T3.1 |
 | Archivos | `backend/src/functions/responses/` |
 
-**Descripción:** Idempotencia atómica (PutItem condicional en `Idempotency` con `attribute_not_exists` + verificar `request_hash`), HeadObject para validar audio (DP-7 resuelto), desnormalización de campos, liberación de reserva individual en la misma transacción, aprobación automática (DP-8). La creación de idempotencia y la respuesta deben ser parte de la misma transacción atómica — no dos operaciones separadas. No operar dos veces sobre el mismo ítem dentro de una sola transacción.
+**Descripción:** La operación central es una única `TransactWriteItems` atómica que incluye: registro de idempotencia (`PutItem` condicional con `attribute_not_exists`), creación de la respuesta, cambio de estado en `Asignaciones`, decremento de `reservas_activas` en `Lexico_Base`, avance de `indice_actual` en `Lotes`, y actualización de `total_aportes` en `Usuarios`. La verificación previa de idempotencia (lectura + hash) se hace antes de la transacción como optimización, pero la condición `attribute_not_exists` dentro de la transacción es la garantía real de atomicidad. Si la transacción falla en la condición de idempotencia → retornar respuesta original. Si falla en otra acción → retornar 500 y permitir reintento (la clave no quedó registrada). `HeadObject` antes de la transacción (DP-7). Los campos `orden_colaborador` y `ciclo_verificacion` se calculan y guardan al crear la respuesta. DP-8 deshabilitado por defecto (`ENABLE_AUTO_APPROVE=false`).
 
 **Criterios de aceptación:**
-- Dos peticiones simultáneas con mismo `Idempotency-Key` → solo una crea la respuesta.
+- Dos peticiones simultáneas con mismo `Idempotency-Key` → solo una crea la respuesta; la segunda retorna el `respuesta_id` original.
 - Misma clave con body diferente (`request_hash` diferente) → 409.
+- Si la transacción falla en una acción que no sea idempotencia, la clave no queda registrada y el cliente puede reintentar con la misma clave.
 - HeadObject falla (audio no existe) → 400.
 - Audio con clave que no comienza por `audios/{speaker_uuid}/` → 400.
 - Colaborador suspendido → 403.
-- La reserva del elemento se libera en la misma operación que guarda la tarjeta.
+- La reserva del elemento se libera en la misma `TransactWriteItems` que guarda la tarjeta.
+- `orden_colaborador` y `ciclo_verificacion` correctos en cada respuesta guardada.
+- DP-8 deshabilitado por defecto: todas las respuestas van a `"pendiente"` sin importar `estado_verificacion`.
 
 **Pruebas:** Test de idempotencia simultánea; test de HeadObject fallido; test de completación de lote.
 
@@ -528,7 +543,7 @@ La tarea incluye:
 | Dependencias | T0.1, T1.1a, T1.4, T1.8 |
 | Archivos | `frontend/src/main.tsx`, `frontend/src/routes/`, `frontend/src/features/auth/`, `frontend/src/services/api.ts`, `frontend/src/hooks/useAuth.ts` |
 
-**Descripción:** Configurar `@aws-amplify/auth` v6. Implementar `LoginPage` (01), `ConsentPage` (02), `PrivacyPage` (06). Implementar `ProtectedRoute`. `api.ts` con token JWT y retry ante 5xx (3 intentos, backoff 1–2–4 s). `useAuth.ts`. Al volver del login, forzar renovación del token (`bypassCache: true`) para incluir el grupo.
+**Descripción:** Configurar `@aws-amplify/auth` v6. Implementar `LoginPage` (01), `ConsentPage` (02), `PrivacyPage` (06). Implementar `ProtectedRoute`. `api.ts` con token JWT y retry ante 5xx (3 intentos, backoff 1–2–4 s). `useAuth.ts`. Al volver del login, forzar renovación del token con `fetchAuthSession({ forceRefresh: true })` (API de `@aws-amplify/auth` v6 — **no** `Auth.currentAuthenticatedUser()`, que es API de Amplify v5) para incluir el grupo `Collaborators` recién asignado en los claims del JWT.
 
 **Criterios de aceptación:**
 - Flujo login → consentimiento → selección de lote funciona end-to-end.
@@ -620,15 +635,17 @@ La tarea incluye:
 | Dependencias | T2.1, T3.3 |
 | Archivos | `backend/src/functions/reviews/`, `backend/src/lib/verification.ts` |
 
-**Descripción:** `GET /review/next` con `UpdateItem` condicional que incluye `estado_revision = "pendiente"` en la condición (evita reservar muestra ya revisada). Reintentos hasta 3 veces. `POST /reviews/{id}/reserve` para re-revisión. `POST /reviews` con actualización de contadores según transición de estado. `evaluarVerificacion` usando `primeras_revisiones_completadas` y `primeras_aprobadas`. `GET /reviews` con paginación, filtros, y `busqueda_frase` como FilterExpression (con advertencia de rendimiento).
+**Descripción:** `GET /review/next` con `UpdateItem` condicional que incluye `estado_revision = "pendiente"` en la condición (evita reservar muestra ya revisada desde que fue leída del GSI). Reintentos hasta 3 veces. `POST /reviews/{id}/reserve` para re-revisión (sin restricción de `estado_revision` previo). `POST /reviews` con actualización de contadores según transición de estado, y actualización de contadores de verificación (`primeras_revisiones_completadas`, `primeras_aprobadas`) usando `orden_colaborador`, `ciclo_verificacion` y `contada_en_verificacion` para garantizar que cada respuesta se contabilice una sola vez en el ciclo correcto. `evaluarVerificacion` evalúa cuando `primeras_revisiones_completadas == 20`. `GET /reviews` con paginación, filtros, y `busqueda_frase` como FilterExpression sobre `texto_es` (campo desnormalizado en `Revisiones`, GSI `revisor_id-fecha-index` proyección ALL).
 
 **Criterios de aceptación:**
 - Dos revisores en paralelo reciben muestras diferentes.
 - `POST /reviews` rechazado sin motivo ni comentario → 400.
 - Transición aprobada → rechazada decrementa los contadores de aprobadas.
-- Después de 20 revisiones con ≥ 18 aprobadas: `estado_verificacion = "verificado"`.
-- Re-revisión de muestra ya aprobada funciona.
-- `GET /reviews?busqueda_frase=agua` retorna revisiones de muestras que contienen «agua».
+- Re-revisión de la misma muestra no incrementa `primeras_revisiones_completadas` ni `primeras_aprobadas` una segunda vez.
+- Después de 20 revisiones (del ciclo actual) con ≥ 18 aprobadas: `estado_verificacion = "verificado"`.
+- Re-revisión de muestra ya aprobada funciona (vía `POST /reviews/{id}/reserve`).
+- `GET /reviews?busqueda_frase=agua` retorna revisiones de muestras que contienen «agua» (con advertencia de rendimiento documentada).
+- `texto_es` está desnormalizado en `Revisiones` al crear el registro.
 
 **Pruebas:** Test de concurrencia de revisores; test de cada transición de contadores; test de evaluación de verificación; test de búsqueda por frase.
 
@@ -730,14 +747,15 @@ La tarea incluye:
 | Dependencias | T2.1, T3.3 |
 | Archivos | `backend/src/functions/metrics/` |
 
-**Descripción:** `Query` en GSI `estado_revision-timestamp-index` de Respuestas. Paginar todos los resultados. Los desgloses por variante, categoría y tipo no requieren join. **Colaboradores activos:** Query con `timestamp >= (ahora - 24h)` donde `ahora` es el momento de la solicitud (ventana deslizante real, no inicio del día UTC). No hace Scan completo de ninguna tabla.
+**Descripción:** Consulta el GSI `estado_revision-timestamp-index` de Respuestas paginando todos los resultados. Los desgloses por variante, categoría y tipo no requieren join (campos desnormalizados). **Colaboradores activos (últimas 24 h):** el GSI tiene `estado_revision` como PK, por lo que no es posible una consulta global por `timestamp`. Se ejecutan **tres Queries separadas** (una por `estado_revision`: `"pendiente"`, `"aprobada"`, `"rechazada"`), cada una con `timestamp >= (ahora - 24h)`. Se acumulan los `speaker_uuid` distintos de las tres. Ventana deslizante real, no inicio del día UTC. Las respuestas saltadas no tienen `estado_revision` y no se incluyen — correcto porque no son aportes. **Muestras pendientes de revisión:** Query con `estado_revision = "pendiente"` para contar total.
 
 **Criterios de aceptación:**
-- Totales coinciden con un conteo directo en DynamoDB.
-- La función no hace Scan completo.
-- «Colaboradores activos» refleja ventana deslizante de 24 h, no inicio del día.
+- Totales de aprobadas y pendientes coinciden con un conteo directo en DynamoDB.
+- La función no hace Scan completo de ninguna tabla.
+- «Colaboradores activos» refleja ventana deslizante de 24 h calculada en el momento de la solicitud (tres Queries separadas por estado).
+- «Muestras pendientes de revisión» aparece como métrica explícita en la respuesta.
 
-**Pruebas:** Test con datos conocidos en DynamoDB local.
+**Pruebas:** Test con datos conocidos en DynamoDB local; test que verifica que `colaboradores_activos_hoy` usa tres Queries y no una Query con `IN`.
 
 **DoD:** Tests pasan.
 
@@ -754,16 +772,17 @@ La tarea incluye:
 | Dependencias | T2.1, T3.3, T1.6 |
 | Archivos | `backend/src/functions/export/` |
 
-**Descripción:** `POST /admin/export` crea job, escribe estado en S3 (`exports/jobs/{job_id}.json`), envía a SQS → retorna 202. `GET /admin/export/{job_id}` lee el estado del archivo S3. El evento SQS dispara el procesamiento: paginar `Respuestas` por GSI, escribir a S3 con multipart upload sin cargar todo en memoria. La Lambda debe ser idempotente: un mensaje SQS puede ser entregado más de una vez. Al completar: presigned GET URL con TTL de **1 hora** (excepción documentada en NF5). TTL de Lambda: 300 s. SQS VisibilityTimeout: 360 s (mayor que el timeout Lambda).
+**Descripción:** `POST /admin/export` crea job, escribe estado en S3 (`exports/jobs/{job_id}.json`), envía a SQS → retorna 202. `GET /admin/export/{job_id}` lee el estado del archivo S3 y, si el job está completado, **genera una nueva presigned GET URL en el momento de la consulta** (no almacena la URL en el job state; almacena solo el `s3_key`). El procesamiento es **reanudable**: procesa hasta 10.000 registros por invocación, guarda checkpoint (`last_evaluated_key`, `upload_id`, `parts`) en el job state, y si quedan registros encola un mensaje de continuación. Garantiza idempotencia por `job_id`. TTL de Lambda: 300 s. SQS `VisibilityTimeout`: 1800 s. El Event Source Mapping de SQS → ExportFunction se define en esta tarea (no en T1.6).
 
 **Criterios de aceptación:**
 - Archivo exportado no contiene `email`, `nombre`, `cognito_sub`.
 - `solo_aprobadas = true` retorna solo registros aprobados.
 - En tres filas aleatorias, texto_es, traduccion_aymara y audio_key coinciden con DynamoDB.
-- Procesamiento de 100.000 registros no falla por memoria ni timeout.
-- Reentrega del mensaje SQS no duplica el archivo.
+- Para 100.000 registros, el procesamiento se reanuda correctamente si la Lambda expira (checkpoint guardado).
+- Dos invocaciones con el mismo `job_id` no duplican partes del archivo.
 - Si falla, el mensaje va a la DLQ.
-- La URL de descarga tiene TTL de 1 hora.
+- `GET /admin/export/{job_id}` genera una nueva presigned URL en cada llamada cuando el estado es `"completado"`. La URL anterior puede haber expirado; la nueva siempre es válida por 1 hora desde el momento de la consulta.
+- El Event Source Mapping de SQS → ExportFunction está definido en este template.
 
 **Pruebas:** Test de ausencia de datos personales; test de idempotencia de procesamiento.
 
@@ -785,8 +804,10 @@ La tarea incluye:
 **Descripción:** `ExportPage`: selector CSV/JSONL, checkbox «Solo aprobadas», botón Exportar que llama a `POST /admin/export` y recibe `job_id`. `useExportJob` hace polling a `GET /admin/export/{job_id}` cada 5 s. Muestra spinner y progreso. Cuando `estado = "completado"`, muestra botón Descargar.
 
 **Criterios de aceptación:**
-- Spinner visible durante el procesamiento.
-- Botón Descargar aparece cuando `estado = "completado"`.
+- Archivo exportado no contiene `email`, `nombre`, `cognito_sub`.
+- `solo_aprobadas = true` retorna solo registros aprobados.
+- El botón Descargar aparece cuando `estado = "completado"`.
+- Si se pulsa Descargar dos veces separadas por más de 1 hora, la segunda llamada genera una nueva URL válida (el frontend llama a `GET /admin/export/{job_id}` cada vez, no guarda la URL anterior).
 - Si `estado = "error"`, muestra mensaje descriptivo.
 
 ---
@@ -827,10 +848,10 @@ La tarea incluye:
 
 **Criterios de aceptación:**
 - Ningún rol IAM tiene wildcards.
-- Escaneo de secretos con `git log --all -p | grep -iE "(AKIA|SECRET|PASSWORD|CLIENT_SECRET|private_key)" | grep -v "\.example"` → 0 resultados sospechosos.
-- `aws s3api get-public-access-block` confirma todos los ajustes activados.
+- Escaneo de secretos con **Gitleaks** (`gitleaks detect --source . --verbose`) sobre el árbol de trabajo y el historial Git. Ningún secreto real en el repositorio. Gitleaks se instala solo para esta revisión; no es una dependencia de producción.
+- `aws s3api get-public-access-block` confirma todos los ajustes activados en el bucket de audio.
 - Una exportación de muestra no contiene campos personales.
-- Lista de Lambdas con acceso a `UsuariosTable` coincide con PV2.
+- La lista de Lambdas con acceso a `UsuariosTable` coincide con PV2 de `specs/requirements.md`.
 - Checklist de seguridad firmado en `specs/audit.md`.
 
 **DoD:** Checklist completado; ningún secreto en el repositorio.

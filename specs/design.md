@@ -6,7 +6,7 @@
 **Región:** us-east-2 (Ohio)  
 **Cuenta AWS:** Paper A Dev  
 **Runtime:** Node.js 26.x (`nodejs26.x`) — Active LTS desde octubre de 2026. Lanzado en mayo de 2026. Disponible en AWS Lambda. *(DP-1: SC valida disponibilidad en us-east-2 y compatibilidad de herramientas de build.)*  
-**Cambios respecto a v1.3:** corregido runtime (22.x, no 26.x); corregida consulta batch-cleanup (dos Queries separadas en lugar de `IN` en PK); corregido cálculo de colaboradores activos (ventana de 24 h real); añadida búsqueda por frase en GET /reviews; añadida tarea explícita de inicialización SAM; corregido visibility timeout de SQS; aclarada excepción TTL de exportaciones.
+**Cambios respecto a v1.3:** corregido runtime propuesto a `nodejs26.x` (Active LTS); batch-cleanup usa tres Queries separadas por estado (no `IN` en PK); SQS `VisibilityTimeout` = 1800 s; corregida idempotencia de respuestas a `TransactWriteItems` atómica; corregida búsqueda por frase (campo `texto_es` desnormalizado en `Revisiones`); corregida consulta de métricas de colaboradores activos (tres Queries por estado); exportación reanudable con checkpoints; `GET /admin/export/{job_id}` genera presigned URL al momento de la consulta; corregido flujo de primer login con API Amplify v6; DP-8 marcado como deshabilitado por defecto; corregida atomicidad del cleanup (TransactWriteItems por par asignación-reserva); aclarado que `active_batch_id` se limpia al terminar la compensación, no antes.
 
 ---
 
@@ -89,7 +89,7 @@ Amazon SQS
 1. El usuario inicia sesión con Google por primera vez.
 2. `GET /me` lo busca por `cognito_sub` en el GSI de `Usuarios`. Si no existe, lo crea con `grupo: "Collaborators"`.
 3. La Lambda `me` llama a `cognito-idp:AdminAddUserToGroup` para añadir al usuario al grupo `Collaborators` en Cognito.
-4. El token del usuario no incluye el grupo en la primera petición; el frontend llama a `Auth.currentAuthenticatedUser({ bypassCache: true })` para forzar la renovación del token antes de continuar.
+4. El token del usuario no incluye el grupo en la primera petición porque el `AdminAddUserToGroup` ocurre durante `GET /me`, que se ejecuta con el token inicial. Para obtener el token actualizado con el claim `cognito:groups`, el frontend llama a `fetchAuthSession({ forceRefresh: true })` (API de `@aws-amplify/auth` v6) después de recibir la respuesta de `GET /me`. Solo entonces procede a navegar a rutas que requieren el grupo. Ninguna otra ruta del backend debe permitir el acceso a un usuario que todavía no tenga el grupo `Collaborators` asignado en su token.
 5. Los grupos `Admins` y `Reviewers` se asignan exclusivamente mediante un procedimiento administrativo manual (`aws cognito-idp admin-add-user-to-group`) o desde la consola AWS. Ningún usuario puede asignarse a sí mismo privilegios administrativos.
 
 **Secreto de Google OAuth:** se guarda en AWS SSM Parameter Store como `SecureString` bajo la ruta `/aru/google/client_secret`. El recurso `AruGoogleIdP` en SAM **no** puede referenciar este secreto directamente con `!Sub '{{resolve:ssm-secure:...}}'` porque la propiedad `ProviderDetails` de `AWS::Cognito::UserPoolIdentityProvider` no soporta referencias SSM seguras en CloudFormation. La estrategia es:
@@ -213,7 +213,7 @@ repository.ts    ← acceso a DynamoDB y S3
 
 **Responsable:** Sebastián Chacón (cola e infra) / Leonardo Carrillo (lógica de procesamiento)
 
-- `ExportQueue`: cola estándar, `VisibilityTimeout: 360 s` (debe ser mayor que el timeout de `ExportFunction` de 300 s, con margen de seguridad), retención de mensajes 24 h. Un mensaje SQS puede ser entregado más de una vez en casos excepcionales; la Lambda de exportación debe ser idempotente usando el `job_id`.
+- `ExportQueue`: cola estándar, `VisibilityTimeout: 1800 s` (30 minutos — mayor que el timeout de `ExportFunction` de 300 s, con margen amplio para acomodar reintentos y latencia). Un mensaje SQS puede ser entregado más de una vez en casos excepcionales; la Lambda de exportación debe ser idempotente usando el `job_id` y el checkpoint.
 - `ExportDLQ`: dead-letter queue, `maxReceiveCount: 3`.
 - `ExportFunction` atiende tanto el evento HTTP (`POST /admin/export`) como el evento SQS.
 
@@ -295,8 +295,9 @@ repository.ts    ← acceso a DynamoDB y S3
 | `estado_verificacion` | S | `"nuevo"` \| `"verificado"` — progreso en el proceso de verificación de calidad |
 | `estado_cuenta` | S | `"activo"` \| `"suspendido"` — estado de acceso a la plataforma |
 | `active_batch_id` | S | `lote_id` del lote activo actual, o `null`. Usado como bloqueo atómico: impide crear dos lotes activos simultáneamente mediante escritura condicional. |
-| `primeras_revisiones_completadas` | N | Cuántas de las primeras 20 respuestas han sido revisadas (manual). Se incrementa solo hasta 20. |
-| `primeras_aprobadas` | N | Cuántas de las primeras 20 han sido aprobadas en su primera revisión. |
+| `primeras_revisiones_completadas` | N | Cuántas de las primeras 20 respuestas del ciclo actual han sido revisadas (primera revisión). Se incrementa una sola vez por respuesta, usando el campo `contada_en_verificacion` de `Respuestas` como guardia. |
+| `primeras_aprobadas` | N | Cuántas de las primeras 20 han sido aprobadas en su primera revisión (ciclo actual). |
+| `orden_verificacion_ciclo` | N | Contador de ciclos. Inicia en 1; se incrementa en 1 cada vez que un administrador revierte la verificación. Las respuestas de ciclos anteriores (`ciclo_verificacion < orden_verificacion_ciclo`) no se contabilizan en el ciclo nuevo. |
 | `total_aportes` | N | Respuestas guardadas (no saltadas). |
 | `total_aprobados` | N | Respuestas con `estado_revision = "aprobada"`. |
 | `muestreo_contador` | N | Contador cíclico 0–9 para colaboradores verificados. Cada respuesta lo incrementa; cuando llega a 1 (cada 10), la tarjeta entra a la cola manual. |
@@ -381,6 +382,9 @@ repository.ts    ← acceso a DynamoDB y S3
 | `variante_dialectal` | S | Copiado de `Usuarios.variante_dialectal` al guardar. Para métricas sin join. |
 | `tipo` | S | Copiado de `Lexico_Base.tipo`. Para métricas sin join. |
 | `categoria` | S | Copiado de `Lexico_Base.categoria`. Para métricas sin join. |
+| `orden_colaborador` | N | Número de secuencia de esta respuesta para el colaborador (1, 2, 3…), basado en `total_aportes + 1` antes de incrementar. Las respuestas con `orden_colaborador <= 20` son las elegibles para el ciclo de verificación inicial. |
+| `ciclo_verificacion` | N | Valor de `orden_verificacion_ciclo` del colaborador al momento de guardar. Permite saber a qué ciclo pertenece si se revierte y reinicia la verificación. |
+| `contada_en_verificacion` | BOOL | `true` si ya fue contabilizada en `primeras_revisiones_completadas` / `primeras_aprobadas`. Se actualiza con `UpdateItem` condicional para garantizar un único conteo. |
 | `timestamp` | S | ISO 8601 UTC de creación |
 
 **GSI 1:** `estado_revision-timestamp-index` → PK `estado_revision`, SK `timestamp`.  
@@ -407,9 +411,10 @@ Proyección: `INCLUDE` — atributos proyectados: `speaker_uuid`, `estado_revisi
 | `estado_anterior` | S | Estado de la respuesta antes de esta decisión (para auditoría de transiciones) |
 | `fecha` | S | ISO 8601 UTC |
 | `categoria` | S | Copiado de `Respuestas.categoria` al insertar (para filtros en historial sin join) |
+| `texto_es` | S | Copiado de `Respuestas.texto_es` al insertar. Permite `FilterExpression contains(texto_es, :frase)` en `GET /reviews` sin necesidad de join. El GSI `revisor_id-fecha-index` proyecta `ALL` para incluir este campo. |
 
-**GSI 1:** `respuesta_id-fecha-index` → PK `respuesta_id`, SK `fecha`.  
-**GSI 2:** `revisor_id-fecha-index` → PK `revisor_id`, SK `fecha`.
+**GSI 1:** `respuesta_id-fecha-index` → PK `respuesta_id`, SK `fecha`. Proyección: `ALL`.  
+**GSI 2:** `revisor_id-fecha-index` → PK `revisor_id`, SK `fecha`. Proyección: `ALL` (incluye `texto_es` y `categoria` para soportar FilterExpression en `GET /reviews` sin scan adicional).
 
 ---
 
@@ -497,7 +502,7 @@ Límite seguro: 1 (Lote) + 1 (Usuario) + 49 (Asignaciones) + 49 (Lexico) = 100 a
 2. `UpdateItem` en `Usuarios`: establecer `active_batch_id = lote_id` con la misma condición de bloqueo.
 3. Procesar en bloques de 49: por cada bloque, `PutItem` en `Asignaciones` + `UpdateItem` condicional en `Lexico_Base`. Incrementar `palabras_adquiridas` en `Lotes` al finalizar cada bloque exitosamente.
 4. Al terminar todos los bloques: `UpdateItem` en `Lotes` cambiando estado a `"activo"`.
-5. **Compensación si falla un bloque:** el `Lote` queda en `"fallido"`. El campo `palabras_adquiridas` indica cuántas reservas están activas. El batch-cleanup libera exactamente esas reservas y pone el lote en `"fallido_compensado"`. `UpdateItem` en `Usuarios` limpia `active_batch_id`.
+5. **Compensación si falla un bloque:** el `Lote` queda en `"fallido"`. El campo `palabras_adquiridas` indica cuántas reservas están activas. El `active_batch_id` del usuario **permanece** hasta que el batch-cleanup complete la compensación — el colaborador no puede crear otro lote mientras la compensación no finalice. El batch-cleanup libera exactamente esas reservas, pone el lote en `"fallido_compensado"` y solo entonces limpia `active_batch_id` en `Usuarios`.
 
 > **Límite de DynamoDB confirmado:** `TransactWriteItems` acepta hasta 100 acciones, agrega hasta 4 MB y no permite dos acciones sobre el mismo ítem. El diseño respeta todos estos límites.
 
@@ -574,19 +579,67 @@ Límite seguro: 1 (Lote) + 1 (Usuario) + 49 (Asignaciones) + 49 (Lexico) = 100 a
   }
   ```
 - **Validaciones:** si `saltada = false`: `traduccion_aymara`, `audio_key`, `duracion_audio_seg` obligatorios. Si `saltada = true`: esos campos deben estar ausentes.
-- **Idempotencia (atómica):**
-  1. `PutItem` condicional en `Idempotency` con `attribute_not_exists(idempotency_key)` y body hash como `request_hash`.
-  2. Si `ConditionalCheckFailedException`: leer el registro existente. Si el `request_hash` coincide → retornar 200 con `{ respuesta_id, ya_existia: true }`. Si no coincide → retornar 409.
-  3. Si tiene éxito: proceder.
-- **Validación del audio (DP-7 resuelto):** si `saltada = false`, realizar `HeadObject` en S3 sobre `audio_key` para verificar que el objeto existe y que la clave comienza con `audios/{speaker_uuid}/` (el backend extrae el `speaker_uuid` del token).
-- **Desnormalización:** copiar `variante_dialectal` de `Usuarios` y `tipo`, `categoria` de `Lexico_Base` (ya disponibles desde la tarjeta del lote en memoria) hacia el registro en `Respuestas`.
-- **Determinación de `estado_revision`:** 
-  - Colaborador en `estado_verificacion = "nuevo"`: `"pendiente"`.
-  - Colaborador en `estado_verificacion = "verificado"` (DP-8 pendiente): incrementar `muestreo_contador`. Si `muestreo_contador % 10 == 1` → `"pendiente"`. Si no → `"aprobada"` (crear registro en `Revisiones` con `tipo_revision: "automatica"`, `revisor_id: "SYSTEM"`).
-- **Liberación de reserva por tarjeta:** en la misma transacción, `UpdateItem` en `Asignaciones` cambia estado de `"asignada"` a `"respondida"` o `"saltada"` con condición `estado = "asignada"`. `UpdateItem` condicional en `Lexico_Base` decrementa `reservas_activas` con condición `reservas_activas >= 1`. Esto libera la reserva en el momento exacto en que se guarda la tarjeta, no al completar el lote.
-- **Avance del índice:** `UpdateItem` en `Lotes` incrementa `indice_actual`, actualiza `ultima_actividad`.
-- Si `saltada = false`: incrementa `total_aportes` en `Usuarios`.
-- Si lote completado: estado del lote → `"completado"`. Limpiar `active_batch_id` en `Usuarios`.
+- **Idempotencia y persistencia — operación transaccional atómica:**
+
+  > **Problema de atomicidad:** un `PutItem` condicional en `Idempotency` seguido de operaciones separadas no es atómico. Si la Lambda falla entre ambos pasos, queda una clave de idempotencia registrada sin respuesta, lo que impide reintentar. La solución es una única `TransactWriteItems` que incluya el registro de idempotencia y todas las modificaciones que deben ocurrir conjuntamente.
+
+  **Paso previo (lectura):**
+  - Verificar `estado_cuenta = "activo"`.
+  - Leer el lote activo y confirmar que `palabra_id` está en la posición `indice_actual`.
+  - Leer `variante_dialectal` de `Usuarios` para desnormalizar.
+  - Si `saltada = false`, ejecutar `HeadObject` en S3 para validar el audio (DP-7 resuelto).
+
+  **Verificación de idempotencia (antes de la transacción):**
+  - Intentar leer `Idempotency` por `idempotency_key` con lectura consistente.
+  - Si ya existe y `request_hash` coincide → retornar 200 con `{ respuesta_id, ya_existia: true }`.
+  - Si ya existe y `request_hash` difiere → retornar 409.
+  - Si no existe → proceder a la transacción.
+
+  > **Nota:** la lectura previa y la condición `attribute_not_exists` dentro de la transacción protegen conjuntamente contra duplicados. La condición dentro de `TransactWriteItems` sigue siendo necesaria porque otra petición puede haber insertado la clave entre la lectura previa y la transacción.
+
+  **Transacción `TransactWriteItems` (máx 100 acciones, 4 MB):**
+  ```
+  1. PutItem en Idempotency
+       Condición: attribute_not_exists(idempotency_key)
+       {idempotency_key, respuesta_id, request_hash, expires_at}
+
+  2. PutItem en Respuestas
+       {respuesta_id, palabra_id, speaker_uuid, lote_id, texto_es,
+        traduccion_aymara, audio_key, duracion_audio_seg, variantes,
+        comentario, saltada, estado_revision, variante_dialectal, tipo, categoria, timestamp}
+
+  3. UpdateItem en Asignaciones
+       Condición: estado = "asignada"
+       Actualiza: estado → "respondida" | "saltada"
+
+  4. UpdateItem en Lexico_Base
+       Condición: reservas_activas >= 1
+       Actualiza: reservas_activas - 1
+
+  5. UpdateItem en Lotes
+       Actualiza: indice_actual + 1, ultima_actividad = ahora
+       (Si lote completado: además estado → "completado")
+
+  6. UpdateItem en Usuarios (si saltada = false)
+       Actualiza: total_aportes + 1
+       (Si lote completado: además active_batch_id → null)
+  ```
+
+  **Acciones 7 y 8 (solo si DP-8 está aprobado y el colaborador es verificado y la tarjeta es de muestreo):**
+  ```
+  7. PutItem en Revisiones  ← solo con DP-8 aprobado
+       {revision_id, respuesta_id, revisor_id: "SYSTEM",
+        tipo_revision: "automatica", decision: "aprobada", fecha}
+
+  8. UpdateItem en Lexico_Base  ← solo con DP-8 aprobado
+       Actualiza: aprobadas_texto + 1, aprobadas_audio + 1
+  ```
+
+  > **Límites reales:** para el flujo normal (no DP-8), la transacción tiene 6 acciones. Con DP-8 activado, 8 acciones. Ambas están dentro del límite de 100. Se opera sobre 6 ítems distintos; ninguna acción repite el mismo ítem dentro de la transacción.
+
+  > **Si la transacción falla** con `ConditionalCheckFailedException` en la acción 1 (idempotency): retornar la respuesta original. Si falla en otra acción (ej. 3 o 4): retornar 500 y permitir que el cliente reintente — la clave de idempotencia no quedó registrada, por lo que el reintento ejecutará la transacción nuevamente.
+
+- **DP-8 — Aprobación automática (deshabilitada por defecto):** mientras DP-8 no esté aprobado por el equipo, **todas** las respuestas se guardan con `estado_revision = "pendiente"`, independientemente del `estado_verificacion` del colaborador. Las acciones 7 y 8 de la transacción solo se incluyen cuando DP-8 está explícitamente habilitado mediante la variable de entorno `ENABLE_AUTO_APPROVE=true`. No se ejecuta aprobación automática en producción hasta esa aprobación.
 - **Respuesta 201:** `{ "respuesta_id": "uuid" }`
 
 ---
@@ -660,8 +713,14 @@ Límite seguro: 1 (Lote) + 1 (Usuario) + 49 (Asignaciones) + 49 (Lexico) = 100 a
      - Rechazada → aprobada: incrementar (ídem pendiente → aprobada).
      - Aprobada → aprobada o rechazada → rechazada: no modificar contadores.
      - Pendiente → rechazada: no modificar contadores.
-  7. Si `primeras_revisiones_completadas < 20`: incrementar `primeras_revisiones_completadas`. Si la decisión es aprobada: incrementar `primeras_aprobadas`. Luego llamar a `evaluarVerificacion`.
+  7. **Contadores de verificación inicial:** Identificar si `respuesta_id` pertenece al conjunto de las primeras 20 respuestas del colaborador. Para esto, `Respuestas` incluye el campo `orden_colaborador` (N) — número de secuencia asignado al guardar la respuesta en `POST /responses`, basado en `total_aportes` del momento de creación. Si `orden_colaborador <= 20` **y** la respuesta no ha sido contabilizada antes en la verificación (`contada_en_verificacion = false` en `Respuestas`):
+       - Incrementar `primeras_revisiones_completadas` en `Usuarios`.
+       - Si `decision = "aprobada"`: incrementar `primeras_aprobadas`.
+       - Marcar `contada_en_verificacion = true` en `Respuestas` (una sola vez, mediante `UpdateItem` condicional).
+       - Las re-revisiones de la misma muestra no vuelven a incrementar estos contadores.
+       - Luego llamar a `evaluarVerificacion`.
   8. `evaluarVerificacion`: si `primeras_revisiones_completadas == 20` y `primeras_aprobadas >= 18` → `estado_verificacion = "verificado"`.
+  9. **Reinicio de verificación (`PUT /admin/users/:id` con `estado_verificacion: "nuevo"`):** reiniciar `primeras_revisiones_completadas = 0`, `primeras_aprobadas = 0`, y actualizar `orden_verificacion_ciclo` en `Usuarios` (entero que se incrementa en 1 con cada reinicio). Solo las respuestas cuyo `ciclo_verificacion` coincida con el ciclo actual del usuario se contabilizan. Las respuestas del ciclo anterior quedan con `ciclo_verificacion` menor y no se reevalúan.
 - **Respuesta 201:** `{ "revision_id": "uuid" }`
 
 #### `GET /reviews`
@@ -680,8 +739,8 @@ Límite seguro: 1 (Lote) + 1 (Usuario) + 49 (Asignaciones) + 49 (Lexico) = 100 a
 
 #### `GET /admin/metrics`
 - **Grupo:** Admins
-- **Implementación:** `Query` en GSI `estado_revision-timestamp-index` de `Respuestas`. Los campos `variante_dialectal`, `categoria` y `tipo` están desnormalizados en `Respuestas`, por lo que los desgloses no requieren join con `Usuarios` ni con `Lexico_Base`. La función pagina todos los resultados del GSI para agregar. Para datasets grandes, esto puede ser lento; una mejora futura (P2) sería mantener contadores agregados actualizados transaccionalmente.
-- **Colaboradores activos (últimas 24 h):** `Query` en GSI `estado_revision-timestamp-index` con `timestamp >= (ahora - 24h)` (ventana deslizante real, no inicio del día UTC), extrayendo `speaker_uuid` distintos.
+- **Implementación:** consulta el GSI `estado_revision-timestamp-index` de `Respuestas`. Los campos `variante_dialectal`, `categoria` y `tipo` están desnormalizados en `Respuestas`, por lo que los desgloses no requieren join. La función pagina todos los resultados del GSI para agregar. Para datasets grandes puede ser lento; una mejora futura (P2) sería mantener contadores agregados actualizados transaccionalmente.
+- **Colaboradores activos (últimas 24 h):** el GSI `estado_revision-timestamp-index` tiene `estado_revision` como PK, por lo que no se puede hacer una consulta global por rango de `timestamp` sin especificar el PK. Para este cálculo, se ejecutan tres Queries separadas (una por cada valor de `estado_revision`: `"pendiente"`, `"aprobada"`, `"rechazada"`), cada una con `timestamp >= (ahora - 24h)` como condición en la SK. Se acumulan los `speaker_uuid` distintos de las tres Queries. Las respuestas saltadas (`saltada = true`) no tienen `estado_revision` y no se incluyen — esto es correcto porque las saltadas no son aportes. La ventana es deslizante real (calculada en el momento de la solicitud), no inicio del día UTC.
 - **Respuesta 200:**
   ```json
   {
@@ -713,18 +772,25 @@ Límite seguro: 1 (Lote) + 1 (Usuario) + 49 (Asignaciones) + 49 (Lexico) = 100 a
 #### `GET /admin/export/{job_id}`
 - **Grupo:** Admins
 - **Lógica:** lee `exports/jobs/{job_id}.json` de S3.
-- **Respuesta 200 (completado):** `{ "estado": "completado", "download_url": "https://...", "total_registros": 1240 }`
+- **Respuesta 200 (completado):** `{ "estado": "completado", "download_url": "<nueva presigned GET URL generada en el momento de esta solicitud, TTL 1 hora>", "s3_key": "exports/{job_id}.csv", "total_registros": 1240 }`. El campo `s3_key` permite regenerar la URL en cada consulta. La URL no se guarda en el archivo de estado del job — se genera al momento de responder.
 - **Respuesta 200 (en proceso):** `{ "estado": "procesando", "progreso": 0.45 }`
 - **Respuesta 200 (error):** `{ "estado": "error", "mensaje": "..." }`
 
-**Procesamiento en la Lambda (evento SQS):**
-1. Lee `exports/jobs/{job_id}.json` para obtener parámetros.
+**Procesamiento en la Lambda (evento SQS) — diseño reanudable:**
+
+El procesamiento puede superar los 300 s para datasets muy grandes. Para soportar esto sin depender de que una sola ejecución complete todo:
+
+1. Lee `exports/jobs/{job_id}.json` para obtener parámetros y el checkpoint anterior (`last_evaluated_key`, `upload_id`, `parts`).
 2. Actualiza el archivo de estado a `"procesando"`.
-3. `Query` en GSI `estado_revision-timestamp-index` de `Respuestas`, paginando con `ExclusiveStartKey`. No carga todo en memoria.
-4. Escribe el archivo de exportación a S3 en partes (multipart upload) según se pagina.
-5. El archivo **nunca** incluye `email`, `nombre`, `cognito_sub`. Si `solo_aprobadas = true`, filtra por `estado_revision = "aprobada"`.
-6. Al terminar: actualiza `exports/jobs/{job_id}.json` con estado `"completado"` y la presigned GET URL (TTL 1 hora).
-7. Si falla: actualiza el estado a `"error"`. La DLQ recibe el mensaje tras 3 intentos.
+3. Si no existe `upload_id` todavía: inicia multipart upload con `CreateMultipartUpload`, guarda `upload_id` en el checkpoint.
+4. Procesa hasta `MAX_RECORDS_PER_INVOCATION` registros (propuesta: 10.000) mediante `Query` en GSI `estado_revision-timestamp-index`, usando `ExclusiveStartKey = last_evaluated_key`.
+5. Escribe la parte procesada a S3 con `UploadPart`, guarda el `ETag` y el `PartNumber` en la lista `parts` del checkpoint.
+6. Guarda el checkpoint actualizado (`last_evaluated_key`, `upload_id`, `parts`, `registros_procesados`) en `exports/jobs/{job_id}.json`.
+7. Si quedan más registros (`last_evaluated_key` no es null): encola un nuevo mensaje en `ExportQueue` con `{ "job_id", "continuacion": true }`. La Lambda termina sin completar el upload.
+8. Si no quedan más registros: llama a `CompleteMultipartUpload` con todas las `parts`. Actualiza el estado del job a `"completado"` con `s3_key` (no `download_url` — la URL se genera al consultar `GET /admin/export/{job_id}`).
+9. Si falla: llama a `AbortMultipartUpload` si existe `upload_id`. Actualiza estado a `"error"`. La DLQ recibe el mensaje tras 3 intentos.
+
+**Idempotencia:** si la Lambda recibe el mismo `job_id` dos veces (SQS puede re-entregar), verifica el checkpoint. Si `upload_id` y `last_evaluated_key` ya existen, retoma desde el punto guardado sin duplicar partes. Si el upload ya fue completado, retorna sin hacer nada.
 
 **Permisos S3 adicionales:** `export` necesita `s3:PutObject` para escribir el archivo y `s3:GetObject` para leerlo al generar la presigned URL. Ver §8.3.
 
@@ -741,7 +807,7 @@ Límite seguro: 1 (Lote) + 1 (Usuario) + 49 (Asignaciones) + 49 (Lexico) = 100 a
 - **Grupo:** Admins
 - **Body:** `{ "estado_verificacion": "nuevo" | "verificado" }` o `{ "estado_cuenta": "activo" | "suspendido" }` — los dos campos son independientes.
 - **Efectos:**
-  - `estado_verificacion: "nuevo"`: reinicia `primeras_revisiones_completadas` y `primeras_aprobadas` a 0.
+  - `estado_verificacion: "nuevo"`: reinicia `primeras_revisiones_completadas = 0`, `primeras_aprobadas = 0` e incrementa `orden_verificacion_ciclo` en 1. Las respuestas de ciclos anteriores no se contabilizan en el nuevo ciclo.
   - `estado_cuenta: "suspendido"`: el usuario no puede crear lotes ni guardar respuestas. Las Lambdas `batches` y `responses` verifican `estado_cuenta`.
   - Suspender no modifica `estado_verificacion`. Reactivar conserva el estado de verificación previo.
 - **Respuesta 200:** `{ "user_id": "uuid", "estado_verificacion": "...", "estado_cuenta": "..." }`
@@ -761,7 +827,7 @@ Límite seguro: 1 (Lote) + 1 (Usuario) + 49 (Asignaciones) + 49 (Lexico) = 100 a
         - Si no existe: crea registro, llama a AdminAddUserToGroup("Collaborators")
         - Si consentimiento_version == null → consentimiento_aceptado: false
 4. SPA detecta consentimiento_aceptado: false → /consent (pantalla 02)
-   Antes: Auth.currentAuthenticatedUser({ bypassCache: true }) para renovar token con grupo
+   Antes: `fetchAuthSession({ forceRefresh: true })` (API de `@aws-amplify/auth` v6) para renovar el token con el grupo asignado.
 5. POST /consent → guarda version + fecha
 6. SPA → /batch (pantalla 03)
 ```
@@ -835,16 +901,22 @@ EventBridge rate(1 hour) → batch-cleanup:
    Filtro adicional para "activo" y "provisionando": `ultima_actividad < (ahora - 72h)`.
    Para "fallido": sin restricción de tiempo (cleanup inmediato).
 2. Por cada lote a limpiar:
-   a. UpdateItem en Lotes: estado → "vencido" (o "fallido_compensado" si ya era "fallido")
-   b. Leer palabras_adquiridas del lote
-   c. Para i = 0 to palabras_adquiridas - 1:
-        UpdateItem en Asignaciones: estado "asignada" → "liberada"
-          Condición: estado = "asignada" (idempotente)
-        UpdateItem en Lexico_Base: decrementa reservas_activas
-          Condición: reservas_activas >= 1 (impide negativos, hace el decremento idempotente)
-   d. UpdateItem en Usuarios: active_batch_id → null
-      Condición: active_batch_id = lote_id (no borra el bloqueo de un lote diferente)
-3. Procesar en bloques de 25 lotes para evitar throttling
+   a. `UpdateItem` en `Lotes`: estado → `"vencido"` (o `"fallido_compensado"` si ya era `"fallido"`), con condición `estado IN ["activo","provisionando","fallido"]` para garantizar idempotencia.
+   b. Leer `palabras_adquiridas` del lote (indica cuántas asignaciones se crearon).
+   c. Para cada `palabra_id` en las primeras `palabras_adquiridas` posiciones de `palabra_ids`:
+      - Usar **`TransactWriteItems`** con dos acciones atómicas:
+        ```
+        1. UpdateItem en Asignaciones (user_id, palabra_id):
+              Actualiza: estado → "liberada"
+              Condición: estado = "asignada"   ← solo libera si aún estaba activa; idempotente
+        2. UpdateItem en Lexico_Base (palabra_id):
+              Actualiza: reservas_activas - 1
+              Condición: reservas_activas >= 1  ← impide negativos; idempotente
+        ```
+      - Si la transacción falla porque la condición 1 no se cumple (ya estaba `"liberada"`), la condición 2 tampoco aplica. No se decrementa dos veces.
+      - Procesar en sub-bloques de 24 pares (48 acciones por transacción, dentro del límite de 100).
+   d. **Solo después de compensar todas las reservas:** `UpdateItem` en `Usuarios`: `active_batch_id → null`, con condición `active_batch_id = lote_id`.
+3. Procesar en bloques de 25 lotes para evitar throttling. Dentro de cada lote, los pares de asignación-reserva se procesan en sub-bloques.
 ```
 
 ---
@@ -858,8 +930,11 @@ EventBridge rate(1 hour) → batch-cleanup:
 
 ### 6.1 Estructura de carpetas
 
+> **Ruta canónica del frontend:** el repositorio actual tiene el frontend en `plataforma_Amta/frontend/`. La decisión de mover o mantener esa ubicación queda en T0.1. Hasta que T0.1 no confirme la ruta definitiva, todos los scripts y referencias deben usar `plataforma_Amta/frontend/`. La estructura interna `src/` descrita aquí aplica independientemente de la ruta raíz del frontend.
+
 ```
-frontend/src/
+{ruta_frontend}/src/
+├── components/
 ├── components/
 │   ├── ui/              ← Button, Input, Badge, Modal, Spinner, Alert
 │   ├── layout/          ← AppShell, Navbar, ProtectedRoute
@@ -1001,7 +1076,7 @@ backend/
 | `RevisionesTable` | `AWS::DynamoDB::Table` | PAY_PER_REQUEST, GSI `respuesta_id-fecha-index`, `revisor_id-fecha-index` |
 | `IdempotencyTable` | `AWS::DynamoDB::Table` | PAY_PER_REQUEST, PK `idempotency_key`, TTL en `expires_at` (N, epoch seconds) |
 | `AudioBucket` | `AWS::S3::Bucket` | BlockPublicAccess, SSE-S3, CORS POST+GET |
-| `ExportQueue` | `AWS::SQS::Queue` | VisibilityTimeout 360 s, retención 24 h, RedrivePolicy → ExportDLQ |
+| `ExportQueue` | `AWS::SQS::Queue` | VisibilityTimeout 1800 s, retención 24 h, RedrivePolicy → ExportDLQ |
 | `ExportDLQ` | `AWS::SQS::Queue` | Dead-letter queue |
 | `BatchCleanupRule` | `AWS::Events::Rule` | `rate(1 hour)` → BatchCleanupFunction |
 | `MeFunction` | `AWS::Serverless::Function` | |
@@ -1034,7 +1109,7 @@ backend/
 |--------|----------|----|
 | `MeFunction` | GetItem/PutItem/UpdateItem en Usuarios; Query en GSI cognito_sub-index | — |
 | `BatchesFunction` | GetItem en Usuarios (estado_cuenta); Query en Asignaciones (PK user_id); PutItem en Lotes; PutItem en Asignaciones; Query+UpdateItem en Lexico_Base; UpdateItem en Usuarios (active_batch_id); TransactWriteItems | — |
-| `ResponsesFunction` | PutItem en Idempotency (condicional); PutItem en Respuestas; UpdateItem en Lotes; UpdateItem en Asignaciones; UpdateItem en Usuarios; UpdateItem en Lexico_Base; GetItem en Usuarios (variante_dialectal); PutItem en Revisiones (aprobación automática) | s3:GetObject en `audios/*` (HeadObject) |
+| `ResponsesFunction` | PutItem en Idempotency (dentro de TransactWriteItems); PutItem en Respuestas (dentro de TransactWriteItems); UpdateItem en Lotes; UpdateItem en Asignaciones; UpdateItem en Usuarios; UpdateItem en Lexico_Base; GetItem en Usuarios (variante_dialectal, orden_verificacion_ciclo); PutItem en Revisiones (solo si DP-8 aprobado, dentro de TransactWriteItems); TransactWriteItems | s3:GetObject en `audios/*` (HeadObject) |
 | `UploadUrlFunction` | — | s3:PutObject en `audios/*` (para firmar la presigned POST) |
 | `LexiconFunction` | PutItem/BatchWriteItem/UpdateItem/Query en Lexico_Base | — |
 | `ReviewsFunction` | Query+UpdateItem en Respuestas; PutItem en Revisiones; Query en Revisiones (GSI); UpdateItem en Lexico_Base; UpdateItem en Usuarios; GetItem en Usuarios | s3:GetObject en `audios/*` (presigned GET) |
@@ -1045,7 +1120,7 @@ backend/
 
 **MeFunction** también necesita: `cognito-idp:AdminAddUserToGroup` en el User Pool.
 
-**Secreto Google OAuth:** en SSM Parameter Store como SecureString `/aru/google/client_secret`. El script `scripts/configure-google-idp.sh` lo lee y configura el IdP vía `aws cognito-idp update-identity-provider`. Nunca en el template SAM ni en variables de entorno sin cifrar.
+**Secreto Google OAuth:** en SSM Parameter Store como SecureString `/aru/google/client_secret`. El script `scripts/configure-google-idp.sh` lo lee y configura el IdP con `aws cognito-idp update-identity-provider` (si el IdP ya fue creado por CloudFormation con placeholder) o `aws cognito-idp create-identity-provider` (si no existe todavía). El script verifica primero la existencia del recurso para elegir la operación correcta. Nunca almacena el secreto en texto plano ni en logs.
 
 ### 8.4 Estrategia de despliegue
 
@@ -1055,14 +1130,25 @@ cd backend
 sam build          # o sam build --use-container
 sam deploy         # usa samconfig.toml, pide confirmación del changeset
 
-# Post-deploy
-./scripts/configure-google-idp.sh aru-prod us-east-2
-./scripts/load-env.sh aru-prod > frontend/.env.local
+# Post-deploy (entorno dev)
+./scripts/configure-google-idp.sh aru-dev us-east-2
+./scripts/load-env.sh aru-dev > plataforma_Amta/frontend/.env.local
 ```
 
-**`samconfig.toml` actualizado:**
+**`samconfig.toml` — entornos separados:**
 ```toml
+# Entorno de desarrollo (primer despliegue)
 [default.deploy.parameters]
+stack_name         = "aru-dev"
+region             = "us-east-2"
+confirm_changeset  = true
+resolve_s3         = true
+s3_prefix          = "aru"
+capabilities       = "CAPABILITY_IAM"
+parameter_overrides = "Environment=dev BatchExpiryHours=72 AudioPresignedTtl=900 FrontendOrigin=http://localhost:5173"
+
+# Entorno de producción (despliegue posterior)
+[prod.deploy.parameters]
 stack_name         = "aru-prod"
 region             = "us-east-2"
 confirm_changeset  = true
@@ -1071,6 +1157,8 @@ s3_prefix          = "aru"
 capabilities       = "CAPABILITY_IAM"
 parameter_overrides = "Environment=prod BatchExpiryHours=72 AudioPresignedTtl=900 FrontendOrigin=https://<amplify-domain>"
 ```
+
+> **El primer despliegue usa `aru-dev`**. El stack de producción `aru-prod` se crea en la Entrega 4 (smoke test). No usar `aru-prod` como configuración por defecto durante el desarrollo.
 
 ---
 
