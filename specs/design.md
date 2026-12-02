@@ -1,12 +1,12 @@
 # Aru — Diseño técnico
 
-**Versión:** 1.3  
-**Versiones anteriores:** v1.2  
-**Fuente:** PRD Aru v1.3 (`PRD.md`) · `specs/requirements.md` v1.3  
+**Versión:** 1.4  
+**Versiones anteriores:** v1.3  
+**Fuente:** PRD Aru v1.4 (`PRD.md`) · `specs/requirements.md` v1.4  
 **Región:** us-east-2 (Ohio)  
 **Cuenta AWS:** Paper A Dev  
-**Runtime:** Node.js 26.x (`nodejs26.x`) — Active LTS a diciembre de 2026.  
-**Cambios respecto a v1.2:** 15 correcciones técnicas documentadas en `specs/audit.md`.
+**Runtime:** Node.js 26.x (`nodejs26.x`) — Active LTS desde octubre de 2026. Lanzado en mayo de 2026. Disponible en AWS Lambda. *(DP-1: SC valida disponibilidad en us-east-2 y compatibilidad de herramientas de build.)*  
+**Cambios respecto a v1.3:** corregido runtime (22.x, no 26.x); corregida consulta batch-cleanup (dos Queries separadas en lugar de `IN` en PK); corregido cálculo de colaboradores activos (ventana de 24 h real); añadida búsqueda por frase en GET /reviews; añadida tarea explícita de inicialización SAM; corregido visibility timeout de SQS; aclarada excepción TTL de exportaciones.
 
 ---
 
@@ -213,7 +213,7 @@ repository.ts    ← acceso a DynamoDB y S3
 
 **Responsable:** Sebastián Chacón (cola e infra) / Leonardo Carrillo (lógica de procesamiento)
 
-- `ExportQueue`: cola estándar, retención de mensajes 24 h.
+- `ExportQueue`: cola estándar, `VisibilityTimeout: 360 s` (debe ser mayor que el timeout de `ExportFunction` de 300 s, con margen de seguridad), retención de mensajes 24 h. Un mensaje SQS puede ser entregado más de una vez en casos excepcionales; la Lambda de exportación debe ser idempotente usando el `job_id`.
 - `ExportDLQ`: dead-letter queue, `maxReceiveCount: 3`.
 - `ExportFunction` atiende tanto el evento HTTP (`POST /admin/export`) como el evento SQS.
 
@@ -666,8 +666,12 @@ Límite seguro: 1 (Lote) + 1 (Usuario) + 49 (Asignaciones) + 49 (Lexico) = 100 a
 
 #### `GET /reviews`
 - **Grupo:** Reviewers, Admins
-- **Query params:** `revisor_id`, `decision`, `motivo`, `fecha_desde`, `fecha_hasta`, `respuesta_id`, `limit`, `next_token`
-- **Nota:** el filtro por `categoria` se aplica como FilterExpression después de la Query (el campo `categoria` está en `Revisiones` desde v1.3). Para filtros que combinan múltiples campos no soportados por los GSI existentes, la consulta pagina todos los resultados del GSI y aplica el filtro en memoria. Esto es aceptable para datasets de revisiones del tamaño esperado.
+- **Query params:** `revisor_id`, `decision`, `motivo`, `categoria`, `fecha_desde`, `fecha_hasta`, `respuesta_id`, `busqueda_frase`, `limit`, `next_token`
+- **Implementación de filtros:**
+  - `revisor_id` y `fecha_desde/fecha_hasta`: usan el GSI `revisor_id-fecha-index` con `KeyConditionExpression`.
+  - `respuesta_id`: usa el GSI `respuesta_id-fecha-index`.
+  - `categoria`, `decision`, `motivo`, `busqueda_frase`: se aplican como FilterExpression después de la Query. El campo `categoria` está desnormalizado en `Revisiones` (v1.3+).
+  - **Búsqueda por frase (`busqueda_frase`):** FilterExpression con `contains(texto_es, :frase)` sobre los resultados del GSI. *Limitación conocida:* no es una búsqueda full-text escalable; para datasets > 50.000 revisiones puede ser lenta. Una búsqueda escalable requeriría Amazon OpenSearch, fuera del presupuesto actual. Esta limitación debe ser visible en la interfaz.
 - **Respuesta 200:** `{ "items": [...], "next_token": "..." }`
 
 ---
@@ -677,7 +681,7 @@ Límite seguro: 1 (Lote) + 1 (Usuario) + 49 (Asignaciones) + 49 (Lexico) = 100 a
 #### `GET /admin/metrics`
 - **Grupo:** Admins
 - **Implementación:** `Query` en GSI `estado_revision-timestamp-index` de `Respuestas`. Los campos `variante_dialectal`, `categoria` y `tipo` están desnormalizados en `Respuestas`, por lo que los desgloses no requieren join con `Usuarios` ni con `Lexico_Base`. La función pagina todos los resultados del GSI para agregar. Para datasets grandes, esto puede ser lento; una mejora futura (P2) sería mantener contadores agregados actualizados transaccionalmente.
-- **Colaboradores activos hoy:** `Query` en GSI `estado_revision-timestamp-index` con `timestamp >= inicio_de_hoy`, extrayendo `speaker_uuid` distintos.
+- **Colaboradores activos (últimas 24 h):** `Query` en GSI `estado_revision-timestamp-index` con `timestamp >= (ahora - 24h)` (ventana deslizante real, no inicio del día UTC), extrayendo `speaker_uuid` distintos.
 - **Respuesta 200:**
   ```json
   {
@@ -827,9 +831,9 @@ Inicio: el frontend tiene un respuesta_id UUID v4 en localStorage (o lo genera a
 
 ```
 EventBridge rate(1 hour) → batch-cleanup:
-1. Query GSI estado-ultima_actividad-index con estado IN ["activo", "provisionando", "fallido"]
-   Filtro: ultima_actividad < (ahora - 72h) para "activo"/"provisionando"
-           o bien sin restricción de tiempo para "fallido" (cleanup inmediato)
+1. **Dos Queries separadas** en GSI `estado-ultima_actividad-index` — una con `estado = "activo"` y otra con `estado = "provisionando"`, y una tercera con `estado = "fallido"`. DynamoDB `KeyConditionExpression` no soporta `IN` en la partition key; se requieren Queries separadas para cada valor. Se procesan en paralelo.
+   Filtro adicional para "activo" y "provisionando": `ultima_actividad < (ahora - 72h)`.
+   Para "fallido": sin restricción de tiempo (cleanup inmediato).
 2. Por cada lote a limpiar:
    a. UpdateItem en Lotes: estado → "vencido" (o "fallido_compensado" si ya era "fallido")
    b. Leer palabras_adquiridas del lote
@@ -997,7 +1001,7 @@ backend/
 | `RevisionesTable` | `AWS::DynamoDB::Table` | PAY_PER_REQUEST, GSI `respuesta_id-fecha-index`, `revisor_id-fecha-index` |
 | `IdempotencyTable` | `AWS::DynamoDB::Table` | PAY_PER_REQUEST, PK `idempotency_key`, TTL en `expires_at` (N, epoch seconds) |
 | `AudioBucket` | `AWS::S3::Bucket` | BlockPublicAccess, SSE-S3, CORS POST+GET |
-| `ExportQueue` | `AWS::SQS::Queue` | RedrivePolicy → ExportDLQ |
+| `ExportQueue` | `AWS::SQS::Queue` | VisibilityTimeout 360 s, retención 24 h, RedrivePolicy → ExportDLQ |
 | `ExportDLQ` | `AWS::SQS::Queue` | Dead-letter queue |
 | `BatchCleanupRule` | `AWS::Events::Rule` | `rate(1 hour)` → BatchCleanupFunction |
 | `MeFunction` | `AWS::Serverless::Function` | |
@@ -1123,7 +1127,7 @@ Ver `specs/requirements.md` §8 para la lista completa. Las que afectan directam
 
 | ID | Decisión | Impacto técnico |
 |----|----------|----------------|
-| DP-1 | Node.js 26.x — validar compatibilidad (SC + LC) | `template.yaml`, herramientas de build |
+| DP-1 | Node.js 26.x (`nodejs26.x`) — Active LTS desde oct 2026. Validar disponibilidad en us-east-2 y compatibilidad de herramientas de build. | `template.yaml`, herramientas de build |
 | DP-3 | N_objetivo=3, N_máx=5, α=1 — confirmar | Variable de entorno `N_MAX`, lógica de selección |
 | DP-5 | Umbral verificación ≥18/20 — confirmar | `lib/verification.ts` |
 | DP-6 | Duración reserva auditoría = 10 min — confirmar | Lambda `reviews`, campo `en_revision_hasta` |
