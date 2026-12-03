@@ -1,0 +1,78 @@
+/**
+ * Fake de DocumentClient para tests: despacha por tipo de comando.
+ */
+
+import { jest } from '@jest/globals';
+import {
+  GetCommand,
+  PutCommand,
+  QueryCommand,
+  TransactWriteCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
+import type {
+  GetCommandInput,
+  PutCommandInput,
+  QueryCommandInput,
+  TransactWriteCommandInput,
+  UpdateCommandInput,
+} from '@aws-sdk/lib-dynamodb';
+import type { DocumentClient } from '../../lib/dynamo';
+
+type MaybePromise<T> = T | Promise<T>;
+
+export interface FakeHandlers {
+  get?: (input: GetCommandInput) => MaybePromise<unknown>;
+  put?: (input: PutCommandInput) => MaybePromise<unknown>;
+  query?: (input: QueryCommandInput) => MaybePromise<unknown>;
+  update?: (input: UpdateCommandInput) => MaybePromise<unknown>;
+  transactWrite?: (input: TransactWriteCommandInput) => MaybePromise<unknown>;
+}
+
+export interface FakeClient {
+  client: DocumentClient;
+  send: jest.Mock;
+}
+
+export function fakeClient(handlers: FakeHandlers): FakeClient {
+  const send = jest.fn(async (command: unknown): Promise<unknown> => {
+    if (command instanceof GetCommand) {
+      return handlers.get ? handlers.get(command.input) : {};
+    }
+    if (command instanceof PutCommand) {
+      return handlers.put ? handlers.put(command.input) : {};
+    }
+    if (command instanceof QueryCommand) {
+      return handlers.query ? handlers.query(command.input) : { Items: [] };
+    }
+    if (command instanceof UpdateCommand) {
+      return handlers.update ? handlers.update(command.input) : {};
+    }
+    if (command instanceof TransactWriteCommand) {
+      return handlers.transactWrite ? handlers.transactWrite(command.input) : {};
+    }
+    throw new Error(`Comando no esperado: ${(command as object)?.constructor?.name}`);
+  });
+
+  return {
+    client: { send } as unknown as DocumentClient,
+    send,
+  };
+}
+
+/** Construye una `TransactionCanceledException` con los códigos indicados. */
+export function transactionCanceled(codes: string[]): Error {
+  return Object.assign(new Error('Transaction cancelled'), {
+    name: 'TransactionCanceledException',
+    CancellationReasons: codes.map((code) => ({ Code: code })),
+  });
+}
+
+/** Todos los inputs de `TransactWriteCommand` enviados, en orden. */
+export function transactInputs(send: FakeClient['send']): TransactWriteCommandInput[] {
+  const calls = send.mock.calls as unknown[][];
+  return calls
+    .map(([command]) => command)
+    .filter((command): command is TransactWriteCommand => command instanceof TransactWriteCommand)
+    .map((command) => command.input);
+}

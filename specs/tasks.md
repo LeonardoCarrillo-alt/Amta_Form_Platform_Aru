@@ -2,7 +2,7 @@
 
 **Versión:** 1.4  
 **Basado en:** `PRD.md` v1.4 · `specs/requirements.md` v1.4 · `specs/design.md` v1.4  
-**Estado:** T0.1–T0.5 completadas (evidencia en `specs/audit.md` §11). Las tareas de fases posteriores no se modifican en este cambio.
+**Estado:** T0.1–T0.5, T1.2, T2.1, T3.1, T3.2 y T3.3 completadas; T1.3 implementada pendiente de validación end-to-end (evidencia en `specs/audit.md` §11). El resto de tareas de fases posteriores permanece pendiente.
 
 **Equipo:**
 - **SC** — Sebastián Chacón: infraestructura AWS, SAM, Cognito, IAM, S3, CI/CD, monitoreo, costos, despliegue.
@@ -207,6 +207,7 @@ La tarea incluye:
 | Prioridad | P0 — bloqueante para todo el backend |
 | Dependencias | T0.5 |
 | Archivos | `backend/template.yaml` |
+| Estado | Completada (validación local) — evidencia en `specs/audit.md` §11. Despliegue pendiente en cuenta de pruebas. |
 
 **Descripción:** Añadir al template SAM las 7 tablas con sus GSI exactos según `design.md` §3. `IdempotencyTable` debe tener TTL habilitado en `expires_at` (tipo N, epoch seconds). `RespuestasTable` GSI `estado_revision-timestamp-index` con proyección `ALL`; `palabra_id-timestamp-index` con proyección `INCLUDE`.
 
@@ -230,6 +231,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T0.5 |
 | Archivos | `backend/template.yaml` |
+| Estado | Implementada — pendiente de validación end-to-end (despliegue + presigned POST) en cuenta de pruebas. Evidencia en `specs/audit.md` §11. |
 
 **Descripción:** `AudioBucket` con Block Public Access total, SSE-S3, sin versionado. Nombre incluye `AccountId` para unicidad global: `aru-audio-${AWS::AccountId}-${Environment}`. CORS con `AllowedMethods: [POST, GET]`, `AllowedOrigins` parametrizable por entorno (`FrontendOrigin`).
 
@@ -350,6 +352,7 @@ La tarea incluye:
 | Prioridad | P0 — bloqueante para todo el backend |
 | Dependencias | T0.5 |
 | Archivos | `backend/src/`, `backend/jest.config.ts`, `backend/src/tsconfig.json` |
+| Estado | Completada — evidencia en `specs/audit.md` §11. Implementada en `jest.config.js` (no `.ts`) para no depender de `ts-node`. |
 
 **Descripción:** Estructura de carpetas según `design.md` §7.1. Archivos `lib/`: `types.ts` (interfaces de las 7 tablas con todos los campos de `design.md` §3), `dynamo.ts`, `s3.ts` (presigned POST + GET + HeadObject), `auth.ts` (`requireGroup`, `requireActiveAccount`), `validation.ts` (wrapper zod), `idempotency.ts` (PutItem condicional atómico con `request_hash`), `verification.ts` (`evaluarVerificacion`), `errors.ts`. Configurar `jest.config.ts` y `tsconfig.json`.
 
@@ -464,6 +467,7 @@ La tarea incluye:
 | Prioridad | P0 — ruta crítica |
 | Dependencias | T2.1, T1.2 |
 | Archivos | `backend/src/functions/batches/` |
+| Estado | Completada (validación local) — evidencia en `specs/audit.md` §11. Pendiente cableado en `template.yaml` (T1.4/T1.5). |
 
 **Descripción:** Creación de lotes con bloqueo atómico por usuario (`active_batch_id`) y estrategia de dos fases según `design.md` §4.2. Lotes ≤ 49: `TransactWriteItems` máx 100 acciones (1 Lote + 1 Usuarios + N Asignaciones + N Lexico = 2+2N ≤ 100 para N≤49). Lotes > 49: estado `"provisionando"` → bloques de 49 → `"activo"`. Lotes parciales cuando hay menos elementos que los solicitados. Reglas de cobertura P0: condición `aprobadas_texto + reservas_activas < N_máx` Y `aprobadas_audio + reservas_activas < N_máx`. Selección MVP: menor cobertura con desempate aleatorio.
 
@@ -472,7 +476,7 @@ La tarea incluye:
 - Banco con 15 elementos, lote solicitado de 20 → `partial: true`, `total: 15`, `requested_size: 20`.
 - Banco con 0 elementos → 400 `sin_elementos_disponibles`.
 - Lote de 500 funciona sin superar límites de DynamoDB.
-- Fallo en fase 2 → estado `"fallido"`, `active_batch_id` limpiado.
+- Fallo en fase 2 → estado `"fallido"`; `active_batch_id` se conserva hasta que `batch-cleanup` compense (T3.2).
 
 **Pruebas:** Test de concurrencia (dos peticiones paralelas del mismo usuario); test de lote parcial; test de lote > 49 con fallo simulado.
 
@@ -490,6 +494,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T1.2, T1.7 |
 | Archivos | `backend/src/functions/batch-cleanup/` |
+| Estado | Completada — evidencia en `specs/audit.md` §11. Función en `template.yaml`; la regla EventBridge se define en T1.7. |
 
 **Descripción:** Realiza **tres Queries separadas** en el GSI `estado-ultima_actividad-index` — una para `estado = "activo"`, otra para `"provisionando"` y otra para `"fallido"`. DynamoDB `KeyConditionExpression` no soporta `IN` en partition key. Las Queries de "activo" y "provisionando" filtran `ultima_actividad < (ahora - 72h)`. La de "fallido" no tiene restricción de tiempo. Por cada lote: (1) marcar el Lote como `"vencido"` o `"fallido_compensado"` con condición de estado; (2) para cada par `(user_id, palabra_id)` correspondiente a las primeras `palabras_adquiridas` posiciones, ejecutar **`TransactWriteItems` atómico** con dos acciones: cambiar Asignaciones de `"asignada"` a `"liberada"` (condición `estado = "asignada"`) y decrementar `reservas_activas` en Lexico_Base (condición `>= 1`); (3) **solo después de completar todas las compensaciones**: limpiar `active_batch_id` en Usuarios (condición `active_batch_id = lote_id`). Procesar en sub-bloques de 24 pares por transacción.
 
@@ -517,6 +522,7 @@ La tarea incluye:
 | Prioridad | P0 — ruta más crítica |
 | Dependencias | T2.1, T2.3, T3.1 |
 | Archivos | `backend/src/functions/responses/` |
+| Estado | Completada (validación local) — evidencia en `specs/audit.md` §11. Pendiente cableado en `template.yaml` (T1.4/T1.5) y flujo real con T2.3. |
 
 **Descripción:** La operación central es una única `TransactWriteItems` atómica que incluye: registro de idempotencia (`PutItem` condicional con `attribute_not_exists`), creación de la respuesta, cambio de estado en `Asignaciones`, decremento de `reservas_activas` en `Lexico_Base`, avance de `indice_actual` en `Lotes`, y actualización de `total_aportes` en `Usuarios`. La verificación previa de idempotencia (lectura + hash) se hace antes de la transacción como optimización, pero la condición `attribute_not_exists` dentro de la transacción es la garantía real de atomicidad. Si la transacción falla en la condición de idempotencia → retornar respuesta original. Si falla en otra acción → retornar 500 y permitir reintento (la clave no quedó registrada). `HeadObject` antes de la transacción (DP-7). Los campos `orden_colaborador` y `ciclo_verificacion` se calculan y guardan al crear la respuesta. DP-8 deshabilitado por defecto (`ENABLE_AUTO_APPROVE=false`).
 

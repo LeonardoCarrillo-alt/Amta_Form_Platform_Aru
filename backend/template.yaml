@@ -296,6 +296,39 @@ Resources:
               - "*"
             MaxAge: 3000
 
+
+  # T3.2 — limpieza horaria de lotes vencidos. La regla EventBridge se
+  # define en T1.7.
+  BatchCleanupFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/functions/batch-cleanup/handler.handler
+      Timeout: 60
+      Environment:
+        Variables:
+          TABLE_LOTES: !Ref LotesTable
+          TABLE_USUARIOS: !Ref UsuariosTable
+          TABLE_ASIGNACIONES: !Ref AsignacionesTable
+          TABLE_LEXICO: !Ref LexicoBaseTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref LotesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsuariosTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AsignacionesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref LexicoBaseTable
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2022"
+        Sourcemap: true
+        EntryPoints:
+          - src/functions/batch-cleanup/handler.ts
+
 Outputs:
   # Los valores de infraestructura se reemplazan por referencias reales a
   # medida que se completan las tareas. Los outputs restantes conservan
