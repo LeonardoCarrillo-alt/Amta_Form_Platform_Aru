@@ -510,9 +510,9 @@ Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarroll
 
 ---
 
-## 11. Registro de implementación T0.1–T0.5 y T2.1
+## 11. Registro de implementación T0.1–T0.5, T1.2–T1.3 y T2.1
 
-Esta sección registra las decisiones y evidencias de la ejecución de las tareas de la Fase 0 y de T2.1. No sustituye el historial de auditoría anterior; lo complementa con el estado posterior a la implementación local.
+Esta sección registra las decisiones y evidencias de la ejecución de las tareas de la Fase 0, la persistencia base (T1.2–T1.3) y T2.1. No sustituye el historial de auditoría anterior; lo complementa con el estado posterior a la implementación local.
 
 | Tarea | Decisión / resultado | Evidencia |
 |-------|----------------------|-----------|
@@ -525,10 +525,14 @@ Esta sección registra las decisiones y evidencias de la ejecución de las tarea
 | T0.4 | `samconfig.toml` separa `aru-dev` (perfil por defecto) y `aru-prod` (`--config-env prod`), conforme a design.md §8.4. La tarea mencionaba `aru-prod` como `stack_name` por defecto, pero el diseño prohíbe usar producción durante el desarrollo; se prioriza el diseño. Se usan los `parameter_overrides` de §8.4. | `sam validate --lint` y `sam validate --lint --config-env prod` pasan. |
 | T0.5 | `template.yaml` reemplazado por el esqueleto Aru con `Transform`, descripción, `Globals`, los cinco `Parameters` y los seis `Outputs` del diseño. Los valores de los outputs son placeholders que cada tarea T1.x reemplaza sin cambiar nombres ni estructura. | `sam validate --lint` pasa. |
 | T0.5 | `backend/src/functions/` y `backend/src/lib/` ya existían por la implementación de T2.1; no se eliminó código. `hello-world/` y su función se conservan temporalmente como prueba de humo del runtime; se retirarán cuando exista la primera función real. | Estructura verificada en el repositorio. |
+| T1.2 | Se añaden las 7 tablas de `design.md` §3 (`LexicoBaseTable`, `UsuariosTable`, `LotesTable`, `AsignacionesTable`, `RespuestasTable`, `RevisionesTable`, `IdempotencyTable`) con sus GSI, PK/SK y proyecciones exactas. Todas en `PAY_PER_REQUEST`; `IdempotencyTable` con TTL en `expires_at`. | `sam validate --lint` y `sam build` pasan; 7/7 tablas con `PAY_PER_REQUEST`; GSI contrastados uno a uno contra `design.md` §3. |
+| T1.2 | **Validación local, sin despliegue.** El DoD pide «tablas desplegadas»; el despliegue se pospone a una cuenta AWS de pruebas antes de pasar al proyecto real. La definición del template es la validada. | Código integrado en `develop`; despliegue pendiente. |
+| T1.3 | `AudioBucket` con nombre `aru-audio-${AWS::AccountId}-${Environment}`, Block Public Access total, SSE-S3 (`AES256`), sin versionado y CORS `POST`/`GET` con `AllowedOrigins` parametrizado por `FrontendOrigin`. El output `AudioBucketName` pasa de placeholder a `!Ref AudioBucket`. | `sam validate --lint` pasa; configuración contrastada con `design.md` §2.5. |
+| T1.3 | **Pendiente de validación end-to-end.** Los criterios «subir sin presigned URL → 403» y el DoD (presigned POST desde navegador sin errores CORS) requieren desplegar el bucket y la Lambda `upload-url` (T2.3); se probarán en la cuenta de pruebas. | Código integrado en `develop`; T1.3 no se marca completada. |
 | T2.1 | Estructura `backend/src/{functions,lib}` y los ocho módulos de `lib/`: `types` (7 tablas), `errors`, `auth`, `validation`, `dynamo`, `s3` (presigned POST/GET + HeadObject), `idempotency` (PutItem condicional + `request_hash`) y `verification` (18/20 y muestreo 1/10). Incluye 6 suites con 60 pruebas. Se usa `jest.config.js` en lugar de `jest.config.ts` para no depender de `ts-node`. | `tsc -p src/tsconfig.json` sin errores y `npm test` con 60/60 pruebas en Node.js 26.7.0. |
 | T2.1 | Integración con el esqueleto de T0.5: `s3.ts` lee `AUDIO_PRESIGNED_TTL_SECONDS`, variable que el template ya define en `Globals`. Las variables `TABLE_*` quedan pendientes hasta que T1.2 cree las tablas. | Nombres de variables contrastados contra `backend/template.yaml`. |
 
-**Consecuencia para tareas siguientes:** T1.1a–T1.7 deben reemplazar los placeholders de `ApiBaseUrl`, `UserPoolId`, `UserPoolClientId`, `CognitoHostedUIDomain`, `AudioBucketName` y `ExportQueueUrl` por referencias a los recursos reales, manteniendo los nombres de los outputs y de los parámetros.
+**Consecuencia para tareas siguientes:** T1.1a–T1.7 deben reemplazar los placeholders de `ApiBaseUrl`, `UserPoolId`, `UserPoolClientId`, `CognitoHostedUIDomain` y `ExportQueueUrl` por referencias a los recursos reales, manteniendo los nombres de los outputs y de los parámetros. Con las tablas ya creadas (T1.2), las funciones deben declarar las variables `TABLE_*` que consume `backend/src/lib/dynamo.ts` (T1.5/T2.x).
 
 ---
 

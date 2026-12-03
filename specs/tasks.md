@@ -2,7 +2,7 @@
 
 **Versión:** 1.4  
 **Basado en:** `PRD.md` v1.4 · `specs/requirements.md` v1.4 · `specs/design.md` v1.4  
-**Estado:** T0.1–T0.5 y T2.1 completadas (evidencia en `specs/audit.md` §11). El resto de tareas de fases posteriores permanece pendiente.
+**Estado:** T0.1–T0.5, T1.2 y T2.1 completadas; T1.3 implementada pendiente de validación end-to-end (evidencia en `specs/audit.md` §11). El resto de tareas de fases posteriores permanece pendiente.
 
 **Equipo:**
 - **SC** — Sebastián Chacón: infraestructura AWS, SAM, Cognito, IAM, S3, CI/CD, monitoreo, costos, despliegue.
@@ -207,6 +207,7 @@ La tarea incluye:
 | Prioridad | P0 — bloqueante para todo el backend |
 | Dependencias | T0.5 |
 | Archivos | `backend/template.yaml` |
+| Estado | Completada (validación local) — evidencia en `specs/audit.md` §11. Despliegue pendiente en cuenta de pruebas. |
 
 **Descripción:** Añadir al template SAM las 7 tablas con sus GSI exactos según `design.md` §3. `IdempotencyTable` debe tener TTL habilitado en `expires_at` (tipo N, epoch seconds). `RespuestasTable` GSI `estado_revision-timestamp-index` con proyección `ALL`; `palabra_id-timestamp-index` con proyección `INCLUDE`.
 
@@ -230,6 +231,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T0.5 |
 | Archivos | `backend/template.yaml` |
+| Estado | Implementada — pendiente de validación end-to-end (despliegue + presigned POST) en cuenta de pruebas. Evidencia en `specs/audit.md` §11. |
 
 **Descripción:** `AudioBucket` con Block Public Access total, SSE-S3, sin versionado. Nombre incluye `AccountId` para unicidad global: `aru-audio-${AWS::AccountId}-${Environment}`. CORS con `AllowedMethods: [POST, GET]`, `AllowedOrigins` parametrizable por entorno (`FrontendOrigin`).
 
