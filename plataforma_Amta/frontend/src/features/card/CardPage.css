@@ -1,0 +1,332 @@
+.aru-card-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 1248px;
+  margin: 0 auto;
+}
+
+.aru-card-page__status {
+  color: var(--aru-texto-secundario);
+}
+
+.aru-card-page__eyebrow {
+  margin-bottom: 6px;
+}
+
+.aru-card-page__progress-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.aru-card-page__counter {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.aru-card-page__percent {
+  font-size: 14px;
+  color: var(--aru-texto-secundario);
+}
+
+/* Tarjetas apiladas detrás para sugerir el mazo de flashcards. */
+.aru-card-stack {
+  position: relative;
+  padding-bottom: 14px;
+}
+
+.aru-card-stack::before,
+.aru-card-stack::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 7px;
+  height: 40px;
+  border-radius: 0 0 var(--aru-radio-tarjeta) var(--aru-radio-tarjeta);
+  background: #efe6d9;
+  border: 1px solid var(--aru-borde);
+  z-index: 0;
+}
+
+.aru-card-stack::after {
+  left: 28px;
+  right: 28px;
+  bottom: 0;
+  background: #e8dccb;
+}
+
+.aru-translation-card {
+  position: relative;
+  z-index: 1;
+}
+
+.aru-translation-card__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.aru-translation-card__main,
+.aru-translation-card__side {
+  padding: 28px 32px 32px;
+}
+
+.aru-translation-card__side {
+  border-left: 1px solid var(--aru-borde);
+  margin: 28px 0;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.aru-translation-card__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.aru-translation-card__saved {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--aru-verde);
+}
+
+.aru-translation-card__es {
+  margin: 0 0 24px;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+.aru-translation-card__input {
+  min-height: 56px;
+  font-size: 18px;
+  border-color: var(--aru-amarillo);
+}
+
+.aru-translation-card__recorder {
+  margin-top: 22px;
+}
+
+.aru-translation-card__comment {
+  margin-top: 24px;
+}
+
+.aru-translation-card__comment-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.aru-translation-card__comment-label span {
+  color: var(--aru-texto-secundario);
+  font-weight: 400;
+}
+
+/* Variantes */
+.aru-variants__toggle {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 0 0 4px;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.aru-variants__toggle:focus-visible {
+  outline: 3px solid var(--aru-amarillo);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.aru-variants__toggle svg {
+  flex: none;
+  margin-top: 4px;
+  transform: rotate(180deg);
+  transition: transform 0.2s ease;
+}
+
+.aru-variants__toggle svg.is-open {
+  transform: none;
+}
+
+.aru-variants__title {
+  display: block;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--aru-texto);
+}
+
+.aru-variants__subtitle {
+  display: block;
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-variants__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.aru-variants__help {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--aru-arena);
+  font-size: 13px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-variant {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px dashed var(--aru-borde);
+}
+
+.aru-variant__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.aru-variant__head .aru-label {
+  margin: 0;
+}
+
+.aru-variant__remove {
+  min-height: 32px;
+  font-size: 13px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-variant .aru-chars {
+  margin-top: 0;
+}
+
+.aru-variant select.aru-input {
+  appearance: auto;
+}
+
+/* Pie: saltar + guardar */
+.aru-card-page__footer {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.aru-card-page__skip-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 14px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-card-page__save {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.aru-card-page__save-btn {
+  min-width: 312px;
+}
+
+.aru-card-page__hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-toast {
+  position: fixed;
+  left: 50%;
+  top: 20px;
+  transform: translateX(-50%);
+  z-index: 20;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--aru-verde);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+}
+
+@media (max-width: 900px) {
+  .aru-translation-card__grid {
+    grid-template-columns: 1fr;
+  }
+  .aru-translation-card__side {
+    border-left: 0;
+    border-top: 1px solid var(--aru-borde);
+    margin: 0 20px;
+    padding: 20px 0 24px;
+  }
+  .aru-translation-card__main {
+    padding: 18px 20px 20px;
+  }
+  .aru-translation-card__meta {
+    margin-bottom: 14px;
+  }
+  .aru-translation-card__es {
+    font-size: 28px;
+    margin-bottom: 16px;
+  }
+  .aru-variants__title {
+    font-size: 17px;
+  }
+  .aru-card-page__counter {
+    font-size: 20px;
+  }
+  .aru-card-page__eyebrow {
+    display: none;
+  }
+
+  /* En móvil el botón queda fijo abajo, siempre al alcance del pulgar. */
+  .aru-card-page {
+    padding-bottom: 120px;
+  }
+  .aru-card-page__footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .aru-card-page__save {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 10;
+    align-items: stretch;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: linear-gradient(to top, var(--aru-arena) 75%, rgba(247, 241, 232, 0));
+  }
+  .aru-card-page__save-btn {
+    min-width: 0;
+    width: 100%;
+  }
+  .aru-card-page__hint {
+    text-align: center;
+  }
+}
