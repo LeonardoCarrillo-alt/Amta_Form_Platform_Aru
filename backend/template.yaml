@@ -39,6 +39,11 @@ Parameters:
     MinValue: 1
     Description: N_máx de cobertura por elemento (DP-3).
 
+  LocalDynamoDBEndpoint:
+    Type: String
+    Default: ""
+    Description: Endpoint de DynamoDB Local para pruebas (vacío en AWS real).
+
 Globals:
   Function:
     Runtime: nodejs26.x
@@ -50,6 +55,7 @@ Globals:
         BATCH_EXPIRY_HOURS: !Ref BatchExpiryHours
         AUDIO_PRESIGNED_TTL_SECONDS: !Ref AudioPresignedTtl
         N_MAX: !Ref NMax
+        DYNAMODB_ENDPOINT: !Ref LocalDynamoDBEndpoint
 
 Resources:
   # Función de humo temporal, heredada del template Hello World. Permite
