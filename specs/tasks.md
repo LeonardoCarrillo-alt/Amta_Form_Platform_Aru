@@ -476,7 +476,7 @@ La tarea incluye:
 - Banco con 15 elementos, lote solicitado de 20 → `partial: true`, `total: 15`, `requested_size: 20`.
 - Banco con 0 elementos → 400 `sin_elementos_disponibles`.
 - Lote de 500 funciona sin superar límites de DynamoDB.
-- Fallo en fase 2 → estado `"fallido"`, `active_batch_id` limpiado.
+- Fallo en fase 2 → estado `"fallido"`; `active_batch_id` se conserva hasta que `batch-cleanup` compense (T3.2).
 
 **Pruebas:** Test de concurrencia (dos peticiones paralelas del mismo usuario); test de lote parcial; test de lote > 49 con fallo simulado.
 
