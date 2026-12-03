@@ -13,6 +13,11 @@ export type Grupo = 'Admins' | 'Reviewers' | 'Collaborators';
 
 export const GRUPOS: readonly Grupo[] = ['Admins', 'Reviewers', 'Collaborators'] as const;
 
+/** Tamaños permitidos para un lote (F2.1). */
+export const TAMANOS_LOTE = [10, 20, 50, 100, 500] as const;
+
+export type TamanoLote = (typeof TAMANOS_LOTE)[number];
+
 export type TipoLexico = 'palabra' | 'frase';
 
 export type EstadoLexico = 'pendiente' | 'asignada' | 'completada' | 'rechazada';
@@ -101,6 +106,8 @@ export interface UsuarioItem {
   active_batch_id: string | null;
   primeras_revisiones_completadas: number;
   primeras_aprobadas: number;
+  /** Contador de ciclos de verificación; inicia en 1 (F10.6). */
+  orden_verificacion_ciclo: number;
   total_aportes: number;
   total_aprobados: number;
   /** Contador cíclico 0-9 para el muestreo de colaboradores verificados. */
@@ -115,6 +122,8 @@ export interface LoteItem {
   lote_id: string;
   user_id: string;
   palabra_ids: string[];
+  /** Tamaño solicitado por el colaborador; permite calcular `partial` (F2.4). */
+  requested_size: number;
   /** Cantidad de elementos cuya reserva ya fue adquirida en Lexico_Base. */
   palabras_adquiridas: number;
   /** Índice 0-based de la próxima tarjeta pendiente. */
@@ -174,6 +183,12 @@ export interface RespuestaItem {
   tipo?: TipoLexico;
   /** Desnormalizado de Lexico_Base.categoria. */
   categoria?: string;
+  /** Secuencia de la respuesta para el colaborador (1, 2, 3…). */
+  orden_colaborador?: number;
+  /** Ciclo de verificación al que pertenece la respuesta. */
+  ciclo_verificacion?: number;
+  /** true si ya se contabilizó en la verificación inicial (F10.2). */
+  contada_en_verificacion?: boolean;
   timestamp: IsoDateString;
 }
 

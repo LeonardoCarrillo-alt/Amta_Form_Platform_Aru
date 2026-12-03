@@ -2,7 +2,7 @@
 
 **Versión:** 1.4  
 **Basado en:** `PRD.md` v1.4 · `specs/requirements.md` v1.4 · `specs/design.md` v1.4  
-**Estado:** T0.1–T0.5, T1.2 y T2.1 completadas; T1.3 implementada pendiente de validación end-to-end (evidencia en `specs/audit.md` §11). El resto de tareas de fases posteriores permanece pendiente.
+**Estado:** T0.1–T0.5, T1.2, T2.1, T3.1 y T3.3 completadas; T1.3 implementada pendiente de validación end-to-end (evidencia en `specs/audit.md` §11). El resto de tareas de fases posteriores permanece pendiente.
 
 **Equipo:**
 - **SC** — Sebastián Chacón: infraestructura AWS, SAM, Cognito, IAM, S3, CI/CD, monitoreo, costos, despliegue.
@@ -467,6 +467,7 @@ La tarea incluye:
 | Prioridad | P0 — ruta crítica |
 | Dependencias | T2.1, T1.2 |
 | Archivos | `backend/src/functions/batches/` |
+| Estado | Completada (validación local) — evidencia en `specs/audit.md` §11. Pendiente cableado en `template.yaml` (T1.4/T1.5). |
 
 **Descripción:** Creación de lotes con bloqueo atómico por usuario (`active_batch_id`) y estrategia de dos fases según `design.md` §4.2. Lotes ≤ 49: `TransactWriteItems` máx 100 acciones (1 Lote + 1 Usuarios + N Asignaciones + N Lexico = 2+2N ≤ 100 para N≤49). Lotes > 49: estado `"provisionando"` → bloques de 49 → `"activo"`. Lotes parciales cuando hay menos elementos que los solicitados. Reglas de cobertura P0: condición `aprobadas_texto + reservas_activas < N_máx` Y `aprobadas_audio + reservas_activas < N_máx`. Selección MVP: menor cobertura con desempate aleatorio.
 
@@ -520,6 +521,7 @@ La tarea incluye:
 | Prioridad | P0 — ruta más crítica |
 | Dependencias | T2.1, T2.3, T3.1 |
 | Archivos | `backend/src/functions/responses/` |
+| Estado | Completada (validación local) — evidencia en `specs/audit.md` §11. Pendiente cableado en `template.yaml` (T1.4/T1.5) y flujo real con T2.3. |
 
 **Descripción:** La operación central es una única `TransactWriteItems` atómica que incluye: registro de idempotencia (`PutItem` condicional con `attribute_not_exists`), creación de la respuesta, cambio de estado en `Asignaciones`, decremento de `reservas_activas` en `Lexico_Base`, avance de `indice_actual` en `Lotes`, y actualización de `total_aportes` en `Usuarios`. La verificación previa de idempotencia (lectura + hash) se hace antes de la transacción como optimización, pero la condición `attribute_not_exists` dentro de la transacción es la garantía real de atomicidad. Si la transacción falla en la condición de idempotencia → retornar respuesta original. Si falla en otra acción → retornar 500 y permitir reintento (la clave no quedó registrada). `HeadObject` antes de la transacción (DP-7). Los campos `orden_colaborador` y `ciclo_verificacion` se calculan y guardan al crear la respuesta. DP-8 deshabilitado por defecto (`ENABLE_AUTO_APPROVE=false`).
 
