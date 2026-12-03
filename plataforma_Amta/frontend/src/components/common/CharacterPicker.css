@@ -1,0 +1,54 @@
+.aru-chars {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin-top: 10px;
+}
+
+.aru-chars__buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.aru-chars__btn {
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--aru-arena-oscura);
+  font-size: 20px;
+  color: var(--aru-texto);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.aru-chars__btn:hover:not(:disabled) {
+  background: #e6d9c6;
+}
+
+.aru-chars__btn:focus-visible {
+  outline: 3px solid var(--aru-amarillo);
+  outline-offset: 2px;
+}
+
+.aru-chars__btn:disabled {
+  opacity: 0.5;
+}
+
+.aru-chars__hint {
+  font-size: 13px;
+  color: var(--aru-texto-secundario);
+}
+
+@media (max-width: 720px) {
+  .aru-chars__buttons {
+    flex: 1;
+  }
+  .aru-chars__btn {
+    flex: 1;
+  }
+  .aru-chars__hint {
+    display: none;
+  }
+}

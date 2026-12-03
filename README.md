@@ -4,13 +4,19 @@ Amta busca construir un corpus que vincule cada palabra o frase en español con 
 
 ## Estado del proyecto
 
-Estamos inicializando el repositorio. La base elegida para `frontend/` es React con Vite y TypeScript. Para `backend/` usamos AWS SAM con la plantilla **Hello World Example TypeScript**, Node.js 22.x y empaquetado ZIP. Ambas carpetas van directamente en la raíz del repositorio.
+Estamos inicializando el repositorio con la base de las tareas T0.1–T0.5:
 
-En la configuración inicial de SAM elegimos dejar desactivados X-Ray y CloudWatch Application Insights, y conservar el formato de registro predeterminado. El primer objetivo es abrir la pantalla inicial de React y obtener una respuesta del endpoint de ejemplo `GET /hello`.
+- **Frontend:** React 18, TypeScript 5 y Vite 5 en `plataforma_Amta/frontend/`.
+- **Backend:** AWS SAM con runtime Node.js 26.x (`nodejs26.x`) y empaquetado ZIP mediante esbuild en `backend/`.
+- La carpeta `hello-world/` se conserva temporalmente como función de humo para validar el runtime. Se eliminará cuando exista la primera función real de Aru.
 
-## Desarrollo local
+La ruta canónica del frontend es `plataforma_Amta/frontend/` (decisión de T0.1). Los scripts y la documentación deben usar esa ruta.
 
-Una vez que las plantillas estén en el repositorio, cada integrante puede clonar el proyecto y seguir estos pasos desde su raíz. Se necesita Node.js 22.12 o posterior de la rama 22, npm y AWS SAM CLI. Para ejecutar la API local también se necesita Docker en ejecución.
+## Requisitos locales
+
+- Node.js 26.x (misma línea LTS que el runtime de Lambda) y npm.
+- AWS SAM CLI.
+- Docker en ejecución para `sam local` y para builds con contenedor.
 
 En macOS, para instalar SAM con Homebrew y verificar la instalación:
 
@@ -19,27 +25,75 @@ brew install aws-sam-cli
 sam --version
 ```
 
+## Desarrollo local
+
+Cada integrante puede clonar el proyecto y ejecutar los pasos desde la raíz del repositorio.
+
 ### Frontend · terminal 1
 
 ```bash
-cd frontend
+cd plataforma_Amta/frontend
 npm ci
 npm run dev
 ```
 
-Abrir la dirección que imprima Vite, normalmente `http://localhost:5173`. El comando `npm ci` utiliza el archivo `package-lock.json`. Quien inicialice el frontend debe ejecutar `npm install` una vez y subir ese archivo junto con el código.
+Abrir la dirección que imprima Vite, normalmente `http://localhost:5173`. Si cambia `package.json`, ejecutar `npm install` y subir el `package-lock.json` actualizado.
 
 ### Backend · terminal 2
 
-Con Docker abierto, compilar la plantilla TypeScript usando el contenedor de compilación de SAM y levantar la API:
-
 ```bash
 cd backend
-sam build --use-container
+sam validate --lint
+sam build
 sam local start-api
 ```
 
-La primera compilación puede tardar mientras Docker descarga la imagen. Abrir `http://127.0.0.1:3000/hello` en el navegador. La respuesta esperada es un JSON con el mensaje `hello world`. Esta prueba verifica la función de ejemplo. La conexión del formulario de React con la API queda para la etapa de desarrollo.
+Abrir `http://127.0.0.1:3000/hello` en el navegador. La respuesta esperada es un JSON con el mensaje `hello world`. Esta prueba verifica la función de humo y el runtime del esqueleto SAM; las rutas reales de Aru se añaden en las siguientes tareas.
+
+## Configuración del entorno del frontend
+
+El frontend usa variables `VITE_*`. El archivo `.env.local` no se commitea.
+
+1. Copiar la plantilla de variables:
+
+   ```bash
+   cp plataforma_Amta/frontend/.env.example plataforma_Amta/frontend/.env.local
+   ```
+
+2. Completar los valores con los outputs del stack SAM:
+
+   | Variable | Output SAM |
+   | --- | --- |
+   | `VITE_API_BASE_URL` | `ApiBaseUrl` |
+   | `VITE_COGNITO_USER_POOL_ID` | `UserPoolId` |
+   | `VITE_COGNITO_USER_POOL_CLIENT_ID` | `UserPoolClientId` |
+   | `VITE_COGNITO_HOSTED_UI_DOMAIN` | `CognitoHostedUIDomain` |
+   | `VITE_USE_MOCK_API` | `true` para usar la API simulada |
+
+3. Cuando el script de T1.8 esté disponible, se puede generar el archivo directamente desde los outputs:
+
+   ```bash
+   ./scripts/load-env.sh aru-dev > plataforma_Amta/frontend/.env.local
+   ```
+
+Mientras no haya backend desplegado, el frontend usa la API simulada si falta `VITE_API_BASE_URL` o si `VITE_USE_MOCK_API=true`.
+
+## Validaciones rápidas
+
+```bash
+# Frontend
+cd plataforma_Amta/frontend
+npm run lint
+npm test
+npm run build
+
+# Backend
+cd backend
+npm install
+npm test
+npm run typecheck
+sam validate --lint
+```
 
 ## Funcionalidades planificadas
 
@@ -53,4 +107,4 @@ La primera compilación puede tardar mientras Docker descarga la imagen. Abrir `
 
 ## Presupuesto
 
-El equipo dispone de USD 20 en créditos de AWS. Los pasos de esta guía se ejecutan en local. El despliegue de la plataforma en AWS queda pendiente.
+El equipo dispone de USD 20 en créditos de AWS. El despliegue de la plataforma en AWS queda pendiente; por ahora todas las validaciones se ejecutan en local.

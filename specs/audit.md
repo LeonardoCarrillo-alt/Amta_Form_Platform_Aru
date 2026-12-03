@@ -1,324 +1,555 @@
 # Aru — Auditoría técnica
 
-**Versión:** 1.3  
+**Versión:** 1.4  
 **Fecha:** diciembre de 2026  
-**Versiones anteriores:** v1.2 (eliminado accidentalmente; reconstruido desde los documentos actuales y el historial de auditorías previas)
+**Versiones anteriores:** v1.3 (reconstruido desde documentos actuales e historial de sesiones anteriores)  
+**Alcance:** `PRD.md` v1.4 · `specs/requirements.md` v1.4 · `specs/design.md` v1.4 · `specs/tasks.md` v1.4  
+**No cubre:** código fuente, infraestructura desplegada, ni pruebas ejecutadas.
 
 ---
 
 ## 1. Propósito y alcance
 
-Este documento registra todos los problemas encontrados durante las revisiones de la documentación técnica de Aru, las correcciones aplicadas, las decisiones pendientes y las validaciones que deben realizarse durante la implementación.
+Este documento registra todos los problemas encontrados durante las revisiones de la documentación técnica de Aru, las correcciones aplicadas y el estado actual de cada hallazgo. Sirve como trazabilidad de las decisiones de diseño y como referencia para el equipo durante la implementación.
 
-**Alcance:** `PRD.md`, `specs/requirements.md`, `specs/design.md`, `specs/tasks.md`.  
-**No cubre:** código fuente, configuraciones de infraestructura desplegada, ni pruebas de software ejecutadas.
-
-**Estados posibles de cada hallazgo:**
-- `Corregido documentalmente` — el problema quedó resuelto en los documentos; la implementación debe validarlo.
-- `Pendiente de decisión` — requiere aprobación del equipo, el docente o Amta antes de implementar.
-- `Pendiente de validación técnica` — la solución está documentada pero no ha sido probada en código ni en infraestructura real.
+**Estados posibles:**
+- `Corregido documentalmente` — resuelto en los documentos; la implementación debe validarlo.
+- `Pendiente de decisión` — requiere aprobación del equipo, el docente o Amta.
+- `Pendiente de validación técnica` — solución documentada pero no probada en código ni infraestructura.
 - `No cubierto` — fuera del alcance de esta documentación.
-- `Fuera de alcance` — no forma parte del MVP ni de las cuatro entregas comprometidas.
+- `Fuera de alcance` — no forma parte del MVP ni de las cuatro entregas.
 
 ---
 
 ## 2. Documentos revisados
 
-| Documento | Versión actual |
-|-----------|---------------|
-| `PRD.md` | v1.3 |
-| `specs/requirements.md` | v1.3 |
-| `specs/design.md` | v1.3 |
-| `specs/tasks.md` | v1.3 |
-| `PRD_Aru_Amta.docx.md` | v1.0 (original del equipo, conservado sin modificar) |
-
-**Estado del repositorio al momento de la auditoría v1.3:**
-- `PRD.md` — sin commitear (nuevo en esta sesión)
-- `specs/design.md` — modificado respecto al commit `a1789df`
-- `specs/requirements.md` — modificado respecto al commit `a1789df`
-- `specs/tasks.md` — modificado respecto al commit `a1789df`
-- `specs/audit.md` — nuevo (reconstruido)
-- Código original del equipo (commit `e846edc`): sin modificaciones
+| Documento | Versión | Estado en repositorio |
+|-----------|---------|----------------------|
+| `PRD_Aru_Amta.docx.md` | v1.0 | Commitido (commit `a1789df`). Original del equipo. No modificar. |
+| `PRD.md` | v1.4 | Commitido (commit `f8430ee`). Versión activa. |
+| `specs/requirements.md` | v1.4 | Commitido. Versión activa. |
+| `specs/design.md` | v1.4 | Commitido. Versión activa. |
+| `specs/tasks.md` | v1.4 | Commitido. Versión activa. |
+| `backend/template.yaml` | Esqueleto Aru (T0.5) | Commitido. Reemplazado por el esqueleto Aru con `Parameters` y `Outputs`; validado con `sam validate --lint`. Ver §11. |
+| `plataforma_Amta/frontend/package.json` | React 18 / TS 5 / Vite 5 | Commitido. Actualizado en T0.1 a React `^18.3.1`, TypeScript `^5.9.3` y Vite `^5.4.21`. Ver §11. |
+| `backend/hello-world/package.json` | — | Commitido. Muestra temporal conservada como función de humo del runtime (T0.3); se retirará cuando exista la primera función real de Aru. |
 
 ---
 
 ## 3. Resumen ejecutivo
 
-La documentación de Aru v1.3 está técnicamente coherente y lista para la implementación. Se corrigieron 15 problemas críticos identificados en las versiones v1.0–v1.2. Los problemas más graves eran de concurrencia y atomicidad (idempotencia, creación de lotes, reservas), incompatibilidades con la API de AWS (presigned PUT vs POST, SSM SecureString en Cognito, límites de TransactWriteItems) y contradicciones entre documentos (runtime de Node.js, generación del `respuesta_id`, prioridad de F9).
+La documentación de Aru v1.4 está técnicamente coherente y lista para comenzar la implementación. Se corrigieron 20 problemas en versiones anteriores. Los problemas más graves eran de concurrencia y atomicidad, incompatibilidades con la API de AWS, contradicciones entre documentos y omisiones de funcionalidades del PRD original.
 
-Quedan 11 decisiones pendientes de confirmación por el equipo, el docente o Amta. Ninguna de ellas bloquea el inicio de la implementación P0, salvo DP-1 que debe resolverse antes de comenzar las tareas de infraestructura.
+Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarrollo son DP-1 (validar Node.js 26.x en Lambda) y DP-2 (texto del consentimiento). Las demás pueden resolverse en paralelo con la implementación.
+
+**Estado del repositorio al momento de esta auditoría v1.4:**
+- Todo el código original del equipo está intacto y sin modificar.
+- Los cinco documentos de specs están en v1.4.
+- `backend/template.yaml` todavía es el Hello World original — se reemplaza en T0.5.
+- `plataforma_Amta/frontend/package.json` todavía tiene React 19 y TS 7.0 beta — se actualiza en T0.1.
+
+> **Actualización posterior (T0.1–T0.5):** el template ya es el esqueleto Aru, el frontend usa React 18 / TypeScript 5 / Vite 5 y el runtime de Lambda es `nodejs26.x` (DP-1 resuelto). El detalle de las decisiones y validaciones está en §11.
 
 ---
 
 ## 4. Registro de hallazgos
 
-### Hallazgo A-01: batch-cleanup no podía encontrar lotes vencidos globalmente
-- **Severidad:** alta
+### A-01 — GSI de batch-cleanup no permitía búsqueda global de lotes vencidos
+- **Severidad:** Alta
 - **Documentos afectados:** design.md v1.0–v1.2
-- **Descripción:** el GSI `user_id-estado-index` de `Lotes` tiene PK=`user_id`. Para encontrar todos los lotes activos vencidos, la Lambda necesitaría conocer todos los `user_id` del sistema primero, lo que implica un Scan de la tabla `Usuarios`. Esto es un anti-patrón costoso y lento.
-- **Corrección:** se añadió el GSI `estado-ultima_actividad-index` (PK=`estado`, SK=`ultima_actividad`) en v1.2. La Lambda `batch-cleanup` consulta este GSI con `estado IN ["activo", "provisionando", "fallido"]` sin necesidad de conocer los `user_id`. Ambos GSI coexisten.
-- **Estado:** `Corregido documentalmente` — la implementación del GSI y de la Lambda debe validarse en T1.2 y T3.2.
+- **Descripción:** el GSI `user_id-estado-index` de `Lotes` tiene PK=`user_id`. Para encontrar todos los lotes vencidos globalmente, la Lambda necesitaría un Scan de `Usuarios` para obtener todos los `user_id`.
+- **Corrección:** se añadió `estado-ultima_actividad-index` (PK=`estado`, SK=`ultima_actividad`) en v1.2. La Lambda realiza tres Queries separadas (una por cada estado: `"activo"`, `"provisionando"`, `"fallido"`) porque DynamoDB no soporta `IN` en partition key de `KeyConditionExpression`.
+- **Estado:** `Corregido documentalmente`
+- **Riesgo residual:** La consulta con tres Queries separadas es correcta, pero el volumen de lotes por página debe ajustarse con el parámetro `Limit` para no procesar demasiados en una sola invocación de 60 s. Validar en T3.2.
+- **Responsable de validación:** LC
 
 ---
 
-### Hallazgo A-02: presigned PUT de S3 no soporta Content-Length-Range
-- **Severidad:** alta
+### A-02 — Presigned PUT de S3 no soporta Content-Length-Range
+- **Severidad:** Alta
 - **Documentos afectados:** design.md v1.0–v1.1, requirements.md NF2
-- **Descripción:** AWS S3 presigned PUT URLs no soportan la condición `Content-Length-Range` como política. Esa condición solo funciona con presigned POST (`CreatePresignedPost`). El diseño original afirmaba incorrectamente que era posible aplicar el límite de 10 MB con presigned PUT.
-- **Corrección:** se adoptó presigned POST (`CreatePresignedPost`) en v1.2. La respuesta del backend incluye `{ url, fields }`. El frontend construye un `FormData` con los `fields` y el Blob. CORS del bucket actualizado para permitir `POST`.
-- **Estado:** `Corregido documentalmente` — la implementación de `upload-url` y `s3.ts` debe validarse en T2.3 y T3.6.
+- **Descripción:** AWS S3 presigned PUT URLs no soportan la condición `Content-Length-Range`. Esa condición solo funciona con presigned POST (`CreatePresignedPost`).
+- **Corrección:** se adoptó presigned POST en v1.2. La respuesta del backend incluye `{ url, fields }`. El frontend construye `FormData` con los `fields` y el Blob. CORS del bucket actualizado para permitir `POST`.
+- **Estado:** `Corregido documentalmente`
+- **Riesgo residual:** La prueba real del flujo presigned POST desde navegador (Chrome Android y Safari iOS) debe hacerse en T3.6.
+- **Responsable de validación:** JB
 
 ---
 
-### Hallazgo A-03: TransactWriteItems no soporta lotes de 500 elementos
-- **Severidad:** alta
+### A-03 — TransactWriteItems no soporta lotes de 500 elementos
+- **Severidad:** Alta
 - **Documentos afectados:** design.md v1.1
-- **Descripción:** DynamoDB `TransactWriteItems` tiene un límite de 100 acciones por transacción y 4 MB en total. Un lote de 500 requeriría 1 (Lote) + 500 (Asignaciones) + 500 (Lexico_Base) = 1.001 operaciones, que es 10 veces el límite.
-- **Corrección en v1.2:** estrategia de dos fases con estado `"fallido"` y escrituras condicionales en bloques de 49. En v1.3 se añadió el bloqueo atómico por usuario (`active_batch_id`) y el estado `"provisionando"`. La transacción única se usa solo para lotes ≤ 49 (máx 100 acciones: 1+1+49+49=100).
-- **Estado:** `Corregido documentalmente` — la implementación de la estrategia de dos fases debe validarse en T3.1 con tests de concurrencia y tests de fallo simulado.
+- **Descripción:** DynamoDB `TransactWriteItems` tiene límite de 100 acciones y 4 MB. Un lote de 500 requeriría 1.001 operaciones.
+- **Corrección en v1.2:** estrategia de dos fases con estado `"fallido"`. En v1.3 se añadió bloqueo atómico (`active_batch_id`) y estado `"provisionando"`. La transacción única se usa solo para lotes ≤ 49 (máx 100 acciones: 1 Lote + 1 Usuario + 49 Asignaciones + 49 Lexico = 100 exactas para N=49).
+- **Estado:** `Corregido documentalmente`
+- **Riesgo residual:** La estrategia de dos fases para lotes > 49 es compleja. Los tests de concurrencia y fallo simulado en T3.1 son críticos. Verificar que el campo `palabras_adquiridas` en `Lotes` se actualiza correctamente para que batch-cleanup libere solo las reservas realmente adquiridas.
+- **Responsable de validación:** LC
 
 ---
 
-### Hallazgo A-04: GET /review/next sin reintento documentado ante race condition
-- **Severidad:** media
+### A-04 — GET /review/next sin reintento ante race condition de reserva
+- **Severidad:** Media
 - **Documentos afectados:** design.md v1.1
-- **Descripción:** cuando dos revisores solicitan simultáneamente, el `UpdateItem` condicional de uno falla. El flujo original no documentaba qué hace la Lambda en ese caso.
-- **Corrección:** la Lambda reintenta con la siguiente muestra candidata hasta 3 veces antes de retornar 204.
-- **Estado:** `Corregido documentalmente`.
+- **Descripción:** cuando dos revisores solicitan simultáneamente, el `UpdateItem` condicional de uno falla. El flujo original no documentaba qué hace la Lambda.
+- **Corrección:** reintenta con la siguiente muestra candidata hasta 3 veces antes de retornar 204. La condición del `UpdateItem` incluye `estado_revision = "pendiente"` para no reservar una muestra ya revisada desde que fue leída del GSI (consistencia eventual).
+- **Estado:** `Corregido documentalmente`
 
 ---
 
-### Hallazgo A-05: POST /reviews no verificaba la identidad del revisor propietario
-- **Severidad:** alta
+### A-05 — POST /reviews no verificaba la identidad del revisor propietario
+- **Severidad:** Alta
 - **Documentos afectados:** design.md v1.1
-- **Descripción:** el campo `en_revision_hasta` solo guardaba la fecha de expiración, no el UUID del revisor. Dos revisores con ventanas de tiempo solapadas podían procesar la misma muestra.
-- **Corrección:** se añadió el campo `en_revision_por` (Speaker_UUID del revisor). `POST /reviews` verifica tanto la expiración como la identidad. En v1.3, la condición del `UpdateItem` de reserva también incluye `estado_revision = "pendiente"` para prevenir reservar una muestra ya revisada desde que fue leída del GSI.
-- **Estado:** `Corregido documentalmente`.
+- **Descripción:** `en_revision_hasta` solo guardaba la fecha de expiración. Dos revisores con ventanas solapadas podían procesar la misma muestra.
+- **Corrección:** se añadió `en_revision_por` (Speaker_UUID del revisor). `POST /reviews` verifica tanto la expiración como la identidad. La condición del `UpdateItem` de reserva incluye `estado_revision = "pendiente"`.
+- **Estado:** `Corregido documentalmente`
 
 ---
 
-### Hallazgo A-06: idempotencia con Query GSI + PutItem no es atómica
-- **Severidad:** alta
-- **Documentos afectados:** design.md v1.0–v1.1 (campo `idempotency_key` en `Respuestas`)
-- **Descripción:** una Query en un GSI seguida de un `PutItem` no es atómica. Dos peticiones simultáneas con la misma clave de idempotencia pueden ambas superar la verificación y crear dos registros.
-- **Corrección:** se creó la tabla `Idempotency` dedicada con `PutItem` condicional atómico (`attribute_not_exists(idempotency_key)`). En v1.3 se añadió `request_hash` para detectar reutilización de clave con contenido diferente, y se especificó que `expires_at` debe ser un entero Unix epoch (no ISO 8601) para que DynamoDB TTL funcione correctamente.
-- **Estado:** `Corregido documentalmente`.
+### A-06 — Idempotencia con Query GSI + PutItem no es atómica
+- **Severidad:** Alta
+- **Documentos afectados:** design.md v1.0–v1.1
+- **Descripción:** Query en GSI seguida de PutItem no es atómica. Dos peticiones simultáneas con la misma clave pueden crear duplicados.
+- **Corrección:** tabla `Idempotency` dedicada con `PutItem` condicional atómico (`attribute_not_exists(idempotency_key)`). Se añadió `request_hash` para detectar reutilización de clave con contenido diferente. TTL en atributo numérico `expires_at` (Unix epoch seconds — DynamoDB TTL requiere tipo N).
+- **Estado:** `Corregido documentalmente`
+- **Riesgo residual:** La creación del registro de idempotencia y de la respuesta deben ser parte de la misma transacción atómica. No operar dos veces sobre el mismo ítem dentro de una transacción. Validar en T3.3.
+- **Responsable de validación:** LC
 
 ---
 
-### Hallazgo A-07: UsersFunction usaba Scan en Usuarios para filtrar por estado
-- **Severidad:** baja
+### A-07 — UsersFunction usaba Scan para filtrar por estado_verificacion
+- **Severidad:** Baja
 - **Documentos afectados:** design.md v1.1
-- **Descripción:** filtrar colaboradores por `estado_verificacion` requería un Scan completo de la tabla `Usuarios`.
-- **Corrección:** se añadió el GSI `estado_verificacion-index` en `Usuarios`. `UsersFunction` usa Query sobre este GSI cuando filtra.
-- **Estado:** `Corregido documentalmente`.
+- **Descripción:** filtrar colaboradores por `estado_verificacion` requería Scan completo de `Usuarios`.
+- **Corrección:** se añadió GSI `estado_verificacion-index` en `Usuarios`. `UsersFunction` usa Query sobre este GSI cuando filtra.
+- **Estado:** `Corregido documentalmente`
 
 ---
 
-### Hallazgo A-08: métricas de desgloses requerían join entre tablas
-- **Severidad:** media
+### A-08 — Métricas requerían join entre tablas
+- **Severidad:** Media
 - **Documentos afectados:** design.md v1.1
-- **Descripción:** los desgloses por variante dialectal, categoría y tipo requerían combinar `Respuestas` (que tiene `speaker_uuid`) con `Usuarios` (que tiene `variante_dialectal`) y con `Lexico_Base` (que tiene `tipo` y `categoria`). DynamoDB no soporta joins.
-- **Corrección:** se desnormalizaron `variante_dialectal`, `tipo` y `categoria` en la tabla `Respuestas` al momento de guardar la respuesta. `MetricsFunction` y `ExportFunction` operan solo sobre `Respuestas`.
-- **Estado:** `Corregido documentalmente`.
+- **Descripción:** los desgloses por variante dialectal, categoría y tipo requerían combinar `Respuestas` con `Usuarios` y `Lexico_Base`. DynamoDB no soporta joins.
+- **Corrección:** se desnormalizaron `variante_dialectal`, `tipo` y `categoria` en `Respuestas` al momento de guardar. `MetricsFunction` y `ExportFunction` operan solo sobre `Respuestas`.
+- **Estado:** `Corregido documentalmente`
 
 ---
 
-### Hallazgo A-09: PUT /admin/users usaba campo inexistente
-- **Severidad:** media
+### A-09 — PUT /admin/users usaba campo inexistente
+- **Severidad:** Media
 - **Documentos afectados:** design.md v1.1
-- **Descripción:** el body `{ "estado": "suspendido" }` referenciaba un campo que no existe en el schema de `Usuarios` (el campo es `estado_verificacion`).
-- **Corrección:** el body usa `{ "estado_verificacion": "..." }` en todos los contratos. En v1.3 se separó en dos campos independientes: `estado_verificacion` (`"nuevo"` | `"verificado"`) y `estado_cuenta` (`"activo"` | `"suspendido"`). El endpoint acepta ambos por separado.
-- **Estado:** `Corregido documentalmente`.
+- **Descripción:** el body `{ "estado": "suspendido" }` referenciaba un campo que no existe en `Usuarios`.
+- **Corrección:** se separaron dos campos independientes: `estado_verificacion` (`"nuevo"` | `"verificado"`) y `estado_cuenta` (`"activo"` | `"suspendido"`). El endpoint acepta cada uno por separado.
+- **Estado:** `Corregido documentalmente`
 
 ---
 
-### Hallazgo A-10: contradicción en F2.4 — lote parcial vs error 400
-- **Severidad:** alta (contradicción entre documentos)
-- **Documentos afectados:** requirements.md v1.2 (F2.4), design.md v1.2 (POST /batches)
-- **Descripción:** requirements.md decía que el sistema crea un lote parcial si hay menos elementos que los solicitados. design.md retornaba error 400 en el mismo caso. Los dos comportamientos son incompatibles.
-- **Corrección:** se unificó el comportamiento en v1.3: si hay entre 1 y N-1 elementos disponibles, se crea un lote parcial con `partial: true`, `requested_size: N` y `total: M`. Solo si hay 0 elementos se retorna error 400. El criterio de aceptación de F2 fue actualizado.
-- **Estado:** `Corregido documentalmente`.
+### A-10 — Contradicción entre F2.4 (lote parcial) y POST /batches (error 400)
+- **Severidad:** Alta (contradicción entre documentos)
+- **Documentos afectados:** requirements.md v1.2, design.md v1.2
+- **Descripción:** requirements.md decía que el sistema crea un lote parcial si hay menos elementos que los solicitados. design.md retornaba error 400 en el mismo caso.
+- **Corrección:** comportamiento unificado en v1.3 y v1.4: si hay entre 1 y N-1 elementos disponibles, se crea un lote parcial con `partial: true`. Solo si hay 0 elementos se retorna error 400.
+- **Estado:** `Corregido documentalmente`
 
 ---
 
-### Hallazgo A-11: respuesta_id generado por el backend pero necesario antes
-- **Severidad:** alta (error de secuencia)
-- **Documentos afectados:** design.md v1.2 (§3.5, §4.3)
-- **Descripción:** el diseño v1.2 indicaba que el backend genera el `respuesta_id` al guardar en `POST /responses`. Sin embargo, `POST /audio-upload-url` necesitaba ese mismo ID para construir la clave S3 (`audios/{speaker_uuid}/{respuesta_id}.ext`), y se ejecuta antes que `POST /responses`.
-- **Corrección:** en v1.3 el frontend genera el `respuesta_id` como UUID v4 antes de solicitar la presigned POST URL. Lo persiste en `localStorage`. El backend valida que sea UUID v4 válido y que no exista ya un registro con ese ID para ese usuario. La tabla `Respuestas` usa ese UUID como PK.
-- **Estado:** `Corregido documentalmente` — la implementación de `upload-url`, `responses` y `idempotency.ts` del frontend debe reflejar este flujo.
+### A-11 — respuesta_id generado en backend pero necesario antes de la subida de audio
+- **Severidad:** Alta (error de secuencia)
+- **Documentos afectados:** design.md v1.2 §3.5, §4.3
+- **Descripción:** el diseño v1.2 indicaba que el backend genera el `respuesta_id` al guardar en `POST /responses`. Sin embargo, `POST /audio-upload-url` necesita ese mismo ID para construir la clave S3, y se ejecuta antes.
+- **Corrección:** en v1.3+ el frontend genera el `respuesta_id` como UUID v4 antes de solicitar la presigned POST. Lo persiste en `localStorage`. El backend valida que sea UUID v4 válido.
+- **Estado:** `Corregido documentalmente`
 
 ---
 
-### Hallazgo A-12: idempotencia del frontend usaba sessionStorage (insuficiente)
-- **Severidad:** media
-- **Documentos afectados:** design.md v1.2 (§6.3), requirements.md v1.2 (F4.4)
-- **Descripción:** `sessionStorage` se borra al cerrar la pestaña. Si el colaborador cierra el navegador después de subir el audio pero antes de confirmar el guardado, pierde la clave de idempotencia y el `respuesta_id`. Un reintento posterior no puede reutilizar la misma clave y podría crear un duplicado (o fallar si el audio ya no está disponible).
-- **Corrección:** en v1.3 se usa `localStorage` para las claves de idempotencia, el `respuesta_id` y los borradores de texto. Para el Blob de audio, se recomienda IndexedDB si el navegador lo soporta.
-- **Estado:** `Corregido documentalmente`.
+### A-12 — sessionStorage insuficiente para supervivencia al cierre del navegador
+- **Severidad:** Media
+- **Documentos afectados:** design.md v1.2 §6.3, requirements.md v1.2 F4.4
+- **Descripción:** `sessionStorage` se borra al cerrar la pestaña. Las claves de idempotencia, el `respuesta_id` y los borradores se perderían.
+- **Corrección:** se usa `localStorage` para claves de idempotencia, `respuesta_id` y borradores de texto. Para el Blob de audio se recomienda IndexedDB si el navegador lo soporta.
+- **Estado:** `Corregido documentalmente`
 
 ---
 
-### Hallazgo A-13: runtime Node.js — contradicción entre PRD y repositorio
-- **Severidad:** baja (decisión técnica)
-- **Documentos afectados:** PRD v1.0 (mencionaba Node.js 20.x), `backend/template.yaml` (usa `nodejs22.x`)
-- **Descripción:** el PRD original indicaba Node.js 20 como runtime, pero el repositorio ya usaba Node.js 22.x. La documentación v1.1 intentó resolver esto pero mantuvo la ambigüedad al llamarlo "Active LTS" cuando a diciembre de 2026, Node.js 22 está en Maintenance LTS y Node.js 26 es Active LTS.
-- **Corrección:** en v1.3 se adopta Node.js 26.x (`nodejs26.x`) como runtime objetivo. La tarea T0.3 valida la compatibilidad antes de implementar. DP-1 se mantiene como decisión técnica que SC debe confirmar formalmente.
-- **Estado:** `Pendiente de validación técnica` — T0.3 debe confirmar que `nodejs26.x` está disponible en AWS Lambda us-east-2 y que las herramientas de build son compatibles.
+### A-13 — Runtime Node.js — versión incorrecta en documentación v1.4 inicial
+- **Severidad:** Alta
+- **Documentos afectados:** design.md v1.4, PRD.md v1.4, requirements.md v1.4, tasks.md v1.4
+- **Descripción:** la primera versión de v1.4 afirmaba incorrectamente que Node.js 26 no existe en diciembre de 2026. Node.js 26 fue lanzado en mayo de 2026 y entró en LTS en octubre de 2026. AWS Lambda documenta el runtime `nodejs26.x`.
+- **Corrección:** se restauró `nodejs26.x` como runtime propuesto en todos los documentos. El repositorio actualmente usa `nodejs22.x` y deberá actualizarse.
+- **Estado:** `Corregido documentalmente`
+- **Riesgo residual:** La disponibilidad real de `nodejs26.x` en AWS Lambda us-east-2 y la compatibilidad de las herramientas de build (esbuild, ts-jest, `@types/node`) deben verificarse en T0.3 antes de cualquier código.
+- **Responsable de validación:** SC + LC
 
 ---
 
-### Hallazgo A-14: secreto de Google OAuth — referencia SSM SecureString en SAM no compatible
-- **Severidad:** alta (arquitectura de seguridad)
-- **Documentos afectados:** design.md v1.2 (§8.1, §8.3)
-- **Descripción:** el diseño v1.2 indicaba `!Sub '{{resolve:ssm:/aru/google/client_secret}}'` para inyectar el secreto de Google OAuth en la propiedad `ProviderDetails` de `AWS::Cognito::UserPoolIdentityProvider`. CloudFormation no soporta referencias SSM SecureString en todas las propiedades de recursos Cognito. Usarlo como propuesto expone el secreto en texto plano en el template o falla el despliegue.
-- **Corrección:** en v1.3 el recurso `AruGoogleIdP` en SAM puede crearse con un placeholder. Un script post-despliegue `scripts/configure-google-idp.sh` lee el secreto de SSM SecureString y llama a `aws cognito-idp update-identity-provider` para configurarlo. El script se ejecuta como parte del proceso de despliegue pero nunca commitea el secreto.
-- **Estado:** `Corregido documentalmente` — la implementación del script debe validarse en T1.1b.
+### A-14 — Secreto de Google OAuth — SSM SecureString incompatible con SAM
+- **Severidad:** Alta (arquitectura de seguridad)
+- **Documentos afectados:** design.md v1.2 §8.1
+- **Descripción:** CloudFormation no soporta referencias SSM SecureString en la propiedad `ProviderDetails` de `AWS::Cognito::UserPoolIdentityProvider`.
+- **Corrección:** se adoptó un script post-despliegue `scripts/configure-google-idp.sh` que lee el secreto de SSM y llama a `aws cognito-idp update-identity-provider`. El secreto nunca aparece en el template SAM ni en los logs de CloudFormation.
+- **Estado:** `Corregido documentalmente`
+- **Riesgo residual:** El script debe probarse en un entorno real antes de la Entrega 2 (T1.1b).
+- **Responsable de validación:** SC
 
 ---
 
-### Hallazgo A-15: ExportFunction con timeout de 30 s y sin flujo asíncrono
-- **Severidad:** alta
-- **Documentos afectados:** design.md v1.2 (§4.6, §8.1)
-- **Descripción:** el diseño v1.2 tenía `ExportFunction` con timeout de 30 s y una respuesta síncrona. Para un dataset de 100.000 registros, una Lambda no puede completar en 30 s. Además, el diseño mencionaba "multipart upload" pero retornaba la URL de descarga directamente, lo que implica procesar todo en memoria.
-- **Corrección:** en v1.3 se adoptó un flujo asíncrono: `POST /admin/export` crea un job, envía un mensaje a `ExportQueue` SQS y retorna 202 con `job_id`. La Lambda procesa el evento SQS paginando los resultados y escribiendo por partes a S3. El estado del job se guarda en `exports/jobs/{job_id}.json` en S3 (sin tabla DynamoDB adicional). `GET /admin/export/{job_id}` consulta el estado. La Lambda tiene timeout de 300 s.
-- **Estado:** `Corregido documentalmente` — la implementación debe validarse en T1.6, T6.2 y T6.3.
+### A-15 — ExportFunction con timeout de 30 s y sin flujo asíncrono
+- **Severidad:** Alta
+- **Documentos afectados:** design.md v1.2 §4.6, §8.1
+- **Descripción:** para un dataset de 100.000 registros, una Lambda no puede completar en 30 s. El diseño original tampoco contemplaba multipart upload real.
+- **Corrección:** flujo asíncrono con SQS en v1.3+. `POST /admin/export` inicia un job y retorna 202. La Lambda procesa el evento SQS paginando DynamoDB y escribiendo por partes a S3 (multipart upload). Estado del job en `exports/jobs/{job_id}.json`. `ExportFunction` timeout = 300 s. SQS `VisibilityTimeout` = 360 s (mayor que el timeout Lambda). La Lambda debe ser idempotente porque SQS puede entregar el mensaje más de una vez.
+- **Estado:** `Corregido documentalmente`
+- **Riesgo residual:** Validar que 300 s es suficiente para 100.000 registros paginando DynamoDB y escribiendo por partes a S3 en T6.2.
+- **Responsable de validación:** LC
 
 ---
 
-### Hallazgo A-16: F9 (asignación ponderada P1) creaba dependencia en flujo P0
-- **Severidad:** media
-- **Documentos afectados:** requirements.md v1.2 (F9), design.md v1.2 (§4.2 POST /batches), tasks.md v1.2
-- **Descripción:** el diseño y el backlog usaban la fórmula de peso de F9 en la creación de lotes P0. F9 es P1. Una tarea P0 no puede depender de una funcionalidad P1.
-- **Corrección:** en v1.3 se separaron explícitamente: las reglas de cobertura (N_obj, N_máx, exclusión por `aprobadas >= N_máx`) son P0 y forman parte de F2. La selección probabilística ponderada (F9.2) es P1. Durante el MVP, la selección elige entre elementos elegibles priorizando menor cobertura (`aprobadas_texto + aprobadas_audio`) con desempate aleatorio.
-- **Estado:** `Corregido documentalmente`.
+### A-16 — F9 (asignación ponderada P1) creaba dependencia en flujo P0
+- **Severidad:** Media
+- **Documentos afectados:** requirements.md v1.2, design.md v1.2, tasks.md v1.2
+- **Descripción:** el diseño y el backlog usaban la fórmula de peso de F9 en la creación de lotes P0. F9 es P1.
+- **Corrección:** se separaron explícitamente: las reglas de cobertura (N_obj, N_máx, exclusión de saturados) son P0 y forman parte de F2. La selección probabilística ponderada (F9.2) es P1. Durante el MVP se usa selección priorizando menor cobertura con desempate aleatorio.
+- **Estado:** `Corregido documentalmente`
 
 ---
 
-### Hallazgo A-17: contadores de verificación insuficientes para las primeras 20 respuestas
-- **Severidad:** media
-- **Documentos afectados:** design.md v1.2 (§5.4), requirements.md v1.2 (F10)
-- **Descripción:** el diseño v1.2 usaba `revisiones_completadas` y `total_aprobados` para evaluar la verificación. `total_aprobados` es un contador acumulado que puede cambiar si se re-revisan muestras. Después de 20 revisiones con muchos rechazos posteriores, `total_aprobados` podría no reflejar la calidad de las primeras 20 respuestas.
-- **Corrección:** en v1.3 se añaden dos campos específicos: `primeras_revisiones_completadas` (cuántas de las primeras 20 han sido revisadas) y `primeras_aprobadas` (cuántas de las primeras 20 fueron aprobadas en su primera revisión). Estos contadores solo se incrementan para las primeras 20 y no se decrementan.
-- **Estado:** `Corregido documentalmente`.
+### A-17 — Contadores de verificación insuficientes para las primeras 20 respuestas
+- **Severidad:** Media
+- **Documentos afectados:** design.md v1.2 §5.4, requirements.md v1.2 F10
+- **Descripción:** usar `total_aprobados` acumulado para evaluar la verificación es incorrecto porque puede cambiar con re-revisiones posteriores.
+- **Corrección:** se añadieron dos campos específicos en `Usuarios`: `primeras_revisiones_completadas` y `primeras_aprobadas`. Solo se incrementan para las primeras 20 y nunca se decrementan.
+- **Estado:** `Corregido documentalmente`
 
 ---
 
-### Hallazgo A-18: `estado_verificacion` mezclaba estados de verificación y de cuenta
-- **Severidad:** media
-- **Documentos afectados:** design.md v1.2, requirements.md v1.2 (F10, PUT /admin/users)
-- **Descripción:** el campo `estado_verificacion` contenía `"nuevo"`, `"verificado"` y `"suspendido"`. Suspender una cuenta eliminaba la información de verificación del colaborador.
-- **Corrección:** se separaron en dos campos independientes: `estado_verificacion` (`"nuevo"` | `"verificado"`) y `estado_cuenta` (`"activo"` | `"suspendido"`). `PUT /admin/users` acepta cada uno por separado. Suspender conserva el estado de verificación. Reactivar no modifica la verificación.
-- **Estado:** `Corregido documentalmente`.
+### A-18 — estado_verificacion mezclaba verificación y estado de cuenta
+- **Severidad:** Media
+- **Documentos afectados:** design.md v1.2, requirements.md v1.2 F10, PUT /admin/users
+- **Descripción:** `estado_verificacion: "suspendido"` mezclaba dos semánticas distintas.
+- **Corrección:** dos campos separados: `estado_verificacion` (`"nuevo"` | `"verificado"`) y `estado_cuenta` (`"activo"` | `"suspendido"`). `PUT /admin/users` acepta cada uno por separado. Suspender conserva la verificación.
+- **Estado:** `Corregido documentalmente`
 
 ---
 
-### Hallazgo A-19: reservas no se liberaban tarjeta a tarjeta
-- **Severidad:** media
-- **Documentos afectados:** design.md v1.2 (§4.3 POST /responses, §5.5)
-- **Descripción:** el diseño v1.2 liberaba las `reservas_activas` al completar el lote completo o al vencer. Esto implicaba que para un lote de 500 tarjetas, una reserva del elemento 1 permanecía activa hasta completar la tarjeta 500. Otros colaboradores no podían recibir ese elemento hasta que todo el lote terminara.
-- **Corrección:** en v1.3, cada `POST /responses` libera la reserva del elemento de esa tarjeta en la misma transacción: `UpdateItem` en `Asignaciones` cambia estado `"asignada"` → `"respondida"` o `"saltada"`, y `UpdateItem` en `Lexico_Base` decrementa `reservas_activas`. El elemento vuelve a estar disponible para otros colaboradores en cuanto se guarda la tarjeta.
-- **Estado:** `Corregido documentalmente`.
+### A-19 — Reservas se liberaban solo al completar el lote completo
+- **Severidad:** Media
+- **Documentos afectados:** design.md v1.2 §4.3, §5.5
+- **Descripción:** para un lote de 500 tarjetas, una reserva del elemento 1 permanecía activa hasta completar la tarjeta 500.
+- **Corrección:** cada `POST /responses` libera la reserva del elemento de esa tarjeta en la misma transacción: `UpdateItem` en `Asignaciones` cambia estado `"asignada"` → `"respondida"` o `"saltada"`, y `UpdateItem` en `Lexico_Base` decrementa `reservas_activas`. El elemento vuelve a estar disponible para otros colaboradores en cuanto se guarda la tarjeta.
+- **Estado:** `Corregido documentalmente`
 
 ---
 
-### Hallazgo A-20: estimación de costos inconsistente
-- **Severidad:** baja
-- **Documentos afectados:** design.md v1.2 (§10)
-- **Descripción:** la estimación indicaba "< USD 5/mes" como total, pero el almacenamiento de 50.000 audios de 1–5 MB = 50–250 GB a ~USD 0.023/GB = USD 1.15–5.75 mensuales por almacenamiento solo. El total podía superar fácilmente USD 5 en ese escenario.
-- **Corrección:** en v1.3 se crearon tres escenarios (desarrollo, 50.000 respuestas, 100.000 respuestas) y se separó el desglose por servicio. El escenario de 100.000 respuestas puede acercarse a USD 17 dependiendo del tamaño de los audios. Se aclaró que AWS Budgets alerta pero no detiene automáticamente el consumo.
-- **Estado:** `Corregido documentalmente`.
+### A-20 — Estimación de costos inconsistente con el escenario real
+- **Severidad:** Baja
+- **Documentos afectados:** design.md v1.2 §10
+- **Descripción:** la estimación indicaba "< USD 5/mes" como total, pero el almacenamiento de 50.000 audios de 1–5 MB puede costar USD 1.15–5.75 mensuales por almacenamiento solo, sin contar solicitudes ni transferencia.
+- **Corrección:** se crearon tres escenarios (desarrollo, 50.000 respuestas, 100.000 respuestas) con desglose por servicio. El escenario de 100.000 respuestas puede llegar a USD 7–17 dependiendo del tamaño de los audios. Se aclaró que AWS Budgets alerta pero no bloquea automáticamente el consumo.
+- **Estado:** `Corregido documentalmente`
+
+---
+
+### A-21 — batch-cleanup usaba IN en partition key de DynamoDB (inválido)
+- **Severidad:** Alta
+- **Documentos afectados:** design.md v1.3 §5.5, tasks.md v1.3 T3.2
+- **Descripción:** el flujo documentado en v1.3 usaba `estado IN ["activo", "provisionando", "fallido"]` en la `KeyConditionExpression`. DynamoDB no soporta `IN` en la partition key de una Query.
+- **Corrección:** tres Queries separadas en el GSI `estado-ultima_actividad-index`, una para cada valor de estado.
+- **Estado:** `Corregido documentalmente`
+
+---
+
+### A-22 — Métricas de colaboradores activos usaban inicio del día en lugar de ventana deslizante
+- **Severidad:** Baja
+- **Documentos afectados:** design.md v1.3 §4.6, tasks.md v1.3 T6.1
+- **Descripción:** el diseño calculaba colaboradores activos con `timestamp >= inicio_de_hoy` (UTC), lo que da ventanas inconsistentes dependiendo de la hora de la consulta.
+- **Corrección:** se usa `timestamp >= (ahora - 24h)` donde `ahora` es el momento de la solicitud. Ventana deslizante real de 24 horas.
+- **Estado:** `Corregido documentalmente`
+
+---
+
+### A-23 — Búsqueda por frase en F8 eliminada silenciosamente en v1.3
+- **Severidad:** Media
+- **Documentos afectados:** requirements.md v1.3, PRD original v1.0
+- **Descripción:** el PRD original v1.0 incluía búsqueda por frase en F8 (Historial de revisiones). Esta funcionalidad desapareció de requirements.md v1.3 sin justificación documentada.
+- **Corrección:** recuperada como F8.2 en requirements.md v1.4. Implementada con `FilterExpression contains(texto_es, :frase)` sobre los resultados del GSI. Se documenta la limitación de rendimiento para datasets grandes.
+- **Estado:** `Corregido documentalmente`
+
+---
+
+### A-24 — F15 (notificaciones) perdió el caso de asignación de revisiones en v1.3
+- **Severidad:** Baja
+- **Documentos afectados:** requirements.md v1.3, PRD original v1.0
+- **Descripción:** el PRD original v1.0 definía dos casos para F15: (1) aviso cuando se le asigna una revisión de sus respuestas, y (2) cuando queda verificado. La v1.3 solo conservó el caso 2.
+- **Corrección:** recuperados los dos casos originales en PRD.md v1.4 y requirements.md v1.4.
+- **Estado:** `Corregido documentalmente`
+
+---
+
+### A-25 — PRD.md v1.3 era esquelético (235 líneas, sin contexto del producto)
+- **Severidad:** Alta
+- **Documentos afectados:** PRD.md v1.3
+- **Descripción:** el PRD v1.3 de 235 líneas no incluía descripción del producto, contexto de investigación, problema que resuelve, flujos del usuario, identidad visual, ni las 23 secciones del documento original. No era un PRD utilizable por el docente ni por Amta.
+- **Corrección:** PRD.md v1.4 reconstruido con todas las secciones del documento original: descripción, contexto, problema, objetivos, producto de datos, roles, funcionalidades F1–F15, criterios, flujos, pantallas, arquitectura, modelo de datos, tecnologías, NF, privacidad, alcance, entregas, criterios de éxito, decisiones, historial.
+- **Estado:** `Corregido documentalmente`
+
+---
+
+### A-26 — Tarea explícita de inicialización SAM ausente en tasks.md v1.3
+- **Severidad:** Alta
+- **Documentos afectados:** tasks.md v1.3
+- **Descripción:** no existía una tarea explícita para que SC cree el esqueleto del `template.yaml` de Aru desde cero. El `template.yaml` actual es el Hello World de SAM. Sin esta tarea, las demás tareas de infraestructura no tienen base sobre la que construir.
+- **Corrección:** añadida T0.5 «Inicialización del proyecto AWS SAM» como tarea P0 bloqueante, responsabilidad exclusiva de SC.
+- **Estado:** `Corregido documentalmente`
+
+---
+
+### A-27 — SQS VisibilityTimeout incoherente con timeout de ExportFunction
+- **Severidad:** Media
+- **Documentos afectados:** design.md v1.3 §2.6, tasks.md v1.3 T1.6 y T6.2
+- **Descripción:** no se especificaba que el `VisibilityTimeout` de SQS debe ser mayor que el timeout de la Lambda que procesa los mensajes. Si la Lambda tarda 300 s y el VisibilityTimeout es menor, el mensaje vuelve a la cola y se procesa dos veces.
+- **Corrección:** `ExportQueue` con `VisibilityTimeout: 360 s` (> 300 s del timeout de ExportFunction). La Lambda de exportación debe ser idempotente porque SQS puede entregar el mensaje más de una vez.
+- **Estado:** `Corregido documentalmente`
+
+---
+
+### A-28 — Smoke test en T7.3 usaba lote de 5 tarjetas (tamaño inválido)
+- **Severidad:** Baja
+- **Documentos afectados:** tasks.md v1.3 T7.3
+- **Descripción:** el smoke test especificaba "un lote de 5 tarjetas", pero los tamaños válidos son 10, 20, 50, 100 y 500.
+- **Corrección:** corregido a "un lote de 10 tarjetas (tamaño mínimo válido)".
+- **Estado:** `Corregido documentalmente`
+
+---
+
+### A-29 — Despliegue de producción bloqueado por tareas P1 no completadas
+- **Severidad:** Media
+- **Documentos afectados:** tasks.md v1.3 T7.3
+- **Descripción:** T7.3 dependía implícitamente de todas las tareas anteriores incluyendo P1, lo que bloqueaba el despliegue de producción si el dashboard o el historial no estaban listos.
+- **Corrección:** T7.3 depende explícitamente solo de las tareas P0. El smoke test no requiere dashboard ni historial completo.
+- **Estado:** `Corregido documentalmente`
+
+---
+
+### A-30 — Escaneo de secretos en T7.1 limitado a prefijo "AKIA"
+- **Severidad:** Baja
+- **Documentos afectados:** tasks.md v1.3 T7.1
+- **Descripción:** el criterio de aceptación de T7.1 usaba `git log --all -S "AKIA"` para detectar secretos. Las claves AWS pueden tener otros prefijos, y los secretos incluyen client_secrets, passwords y private keys.
+- **Corrección:** escaneo ampliado: `git log --all -p | grep -iE "(AKIA|SECRET|PASSWORD|CLIENT_SECRET|private_key)" | grep -v "\.example"`.
+- **Estado:** `Corregido documentalmente`
 
 ---
 
 ## 5. Contradicciones resueltas
 
-| Contradicción | Versión de origen | Resolución |
-|---------------|-------------------|------------|
-| F2.4 (lote parcial) vs POST /batches (error 400) | v1.2 | Lote parcial con `partial: true`. Ver A-10. |
-| `respuesta_id` generado en el backend vs necesario antes de la subida | v1.2 | Frontend genera UUID v4 antes de solicitar la URL firmada. Ver A-11. |
-| Node.js 20.x (PRD) vs 22.x (repositorio) vs 26.x (LTS actual) | v1.0–v1.2 | Adoptar 26.x, validar en T0.3. Ver A-13. |
-| F9 P1 usada en flujo P0 | v1.2 | Reglas de cobertura son P0; selección ponderada es P1. Ver A-16. |
-| `estado_verificacion: "suspendido"` mezclaba dos semánticas | v1.2 | Dos campos separados `estado_verificacion` y `estado_cuenta`. Ver A-18. |
+| Contradicción | Documentos | Resolución |
+|---------------|-----------|------------|
+| F2.4 lote parcial vs error 400 en POST /batches | req v1.2 / design v1.2 | Lote parcial con `partial: true`. Resuelto en A-10. |
+| `respuesta_id` generado en backend vs necesario antes de la subida | design v1.2 | Frontend genera UUID v4. Resuelto en A-11. |
+| Node.js 22.x vs 26.x | docs v1.4 (primera versión) | Restaurado Node.js 26.x (Active LTS). Resuelto en A-13. |
+| F9 P1 usada en flujo P0 | req v1.2 / tasks v1.2 | Reglas de cobertura son P0; selección ponderada es P1. Resuelto en A-16. |
+| `estado_verificacion: "suspendido"` mezclaba semánticas | design v1.2 / req v1.2 | Dos campos separados. Resuelto en A-18. |
+| `IN` en partition key de KeyConditionExpression | design v1.3 | Tres Queries separadas. Resuelto en A-21. |
+| Inicio del día vs ventana deslizante de 24 h | design v1.3 | Ventana deslizante real. Resuelto en A-22. |
 
 ---
 
-## 6. Observaciones estructurales del repositorio
+## 6. Decisiones pendientes
 
-Estas observaciones no son errores de documentación sino diferencias entre la estructura del repositorio y lo que el diseño especifica. Deben resolverse durante la Entrega 1.
-
-| # | Observación | Acción requerida | Responsable |
-|---|-------------|-----------------|-------------|
-| O-1 | El frontend está en `plataforma_Amta/frontend/` pero el diseño espera `frontend/`. | Confirmar ubicación definitiva. Actualizar design.md si cambia. | SC + JB |
-| O-2 | `package.json` del frontend usa React 19.3.1 y TypeScript 7.0.2 (prereleases). El diseño especifica React 18 y TypeScript 5.x estable. | Downgrade a versiones estables antes de comenzar el desarrollo. | JB |
-| O-3 | `backend/template.yaml` todavía contiene solo la función Hello World del template SAM inicial. | La función Hello World debe reemplazarse con las 10 funciones de Aru en la Fase 1. | LC + SC |
-| O-4 | `backend/hello-world/package.json` usa TypeScript 4.8.4. | La carpeta `hello-world` se reemplaza con la estructura `src/` de Aru. | LC |
-| O-5 | No existe un `.gitignore` en la raíz del repositorio. | Crear `.gitignore` raíz antes del primer push de código. | SC |
-
----
-
-## 7. Decisiones pendientes
-
-| ID | Tema | Responsable de confirmar | Propuesta actual | Bloquea |
-|----|------|--------------------------|-----------------|---------|
-| DP-1 | Runtime Node.js 26.x | SC (validar compatibilidad) | `nodejs26.x` | Fase 1 |
-| DP-2 | Texto del consentimiento con remuneración | Docente + equipo | Validar antes de Entrega 2 | T1.1a (pantalla de consent) |
-| DP-3 | Valores N_objetivo=3, N_máx=5, α=1 | Equipo (SC, LC, JB) | Valores propuestos | T3.1 (variable `N_MAX`) |
+| ID | Tema | Responsable | Propuesta | Bloquea |
+|----|------|-------------|-----------|---------|
+| DP-1 | Runtime Node.js 26.x — disponible en Lambda, lanzado mayo 2026, Active LTS oct 2026. El repositorio usaba 22.x. | SC | **RESUELTO (T0.3)** — `template.yaml` actualizado a `nodejs26.x`; `sam validate --lint`, `sam build` y `sam local invoke` con la imagen `nodejs26` pasan. | — |
+| DP-2 | Texto del consentimiento con remuneración voluntaria | Docente | Validar antes de Entrega 2 | T1.1a |
+| DP-3 | Valores N_objetivo=3, N_máx=5, α=1 | Equipo | Propuestos. Ajustar según cobertura real. | T3.1 |
 | DP-4 | Plazo de liberación de reservas = 72 h | Equipo | 72 horas sin actividad | T3.2 |
-| DP-5 | Umbral de verificación = 18/20 | Equipo | 90 % de las primeras 20 | T4.1 |
-| DP-6 | Duración de reserva en auditoría = 10 min | Equipo | 10 minutos | T4.1 |
-| DP-7 | Validación audio con HeadObject | — | **RESUELTO** — se usa HeadObject | T3.3 |
-| DP-8 | Aprobación automática para colaboradores verificados | Equipo (antes de activar en prod) | La Lambda responses la establece directamente | T4.1, T3.3 |
-| DP-9 | Licencia CC-BY 4.0 o CC0 | Amta + equipo legal | CC-BY 4.0 propuesta | Exportación + pantalla de privacidad |
-| DP-10 | Nombre definitivo «Aru» | Amta + hablante aymara | «Aru» provisional | Pantalla de login, dominio Cognito |
-| DP-11 | Fecha de Entrega 4 | Equipo + docente | Jueves 7 enero 2027 | Planificación |
-| DP-12 | Amplify Hosting vs S3+CloudFront | SC | Amplify Hosting | T1.1a, T2.1, proceso de despliegue |
-| DP-13 | Framework CSS (Tailwind vs CSS modules) | JB | Tailwind CSS | T0.1 |
+| DP-5 | Umbral de verificación = 18/20 (90 %) | Equipo | Propuesto | T4.1 |
+| DP-6 | Duración de reserva en auditoría = 10 min | Equipo | Propuesto | T4.1 |
+| DP-7 | HeadObject antes de guardar respuesta | — | **RESUELTO** — se usa HeadObject | T3.3 |
+| DP-8 | Aprobación automática para colaboradores verificados | Equipo (antes de activar en producción) | Lambda `responses` establece estado directamente; crea registro en `Revisiones` con `tipo_revision: "automatica"` | T4.1, T3.3 |
+| DP-9 | Licencia de publicación del corpus | Amta + equipo legal | CC-BY 4.0 o CC0 | Exportación + pantalla 06 |
+| DP-10 | Nombre definitivo «Aru» | Amta + hablante aymara | Provisional | Pantalla 01 |
+| DP-11 | Fecha de Entrega 4 | Equipo + docente | 7 enero 2027 | Planificación |
+| DP-12 | Amplify Hosting vs S3+CloudFront | SC | Amplify (preferido) | T1.1a |
+| DP-13 | Tailwind CSS vs CSS modules | JB | Tailwind (preferido) | T0.1 |
 
 ---
 
-## 8. Validaciones técnicas pendientes durante la implementación
+## 7. Validaciones técnicas pendientes durante la implementación
 
 | ID | Validación | Responsable | Tarea |
 |----|-----------|-------------|-------|
-| VT-1 | `nodejs26.x` disponible en AWS Lambda us-east-2 y compatible con esbuild, ts-jest y dependencias | SC + LC | T0.3 |
-| VT-2 | `TransactWriteItems` para lotes ≤ 49: verificar que 2+2×49=100 acciones no excede el límite y el agregado de 4 MB | LC | T3.1 |
-| VT-3 | Bloqueo atómico por usuario (`active_batch_id`): verificar que dos peticiones paralelas del mismo usuario no crean dos lotes activos | LC | T3.1 (test de concurrencia) |
-| VT-4 | Presigned POST (`CreatePresignedPost`) funciona desde los navegadores objetivo (Chrome Android, Safari iOS) sin errores CORS | JB + SC | T3.6 |
-| VT-5 | `HeadObject` funciona correctamente desde `ResponsesFunction` con los permisos IAM definidos (s3:GetObject) | LC | T3.3 |
-| VT-6 | Script `configure-google-idp.sh` configura el Identity Provider correctamente y el login con Google real produce un token con `cognito:groups` | SC | T1.1b |
+| VT-1 | `nodejs26.x` disponible en AWS Lambda us-east-2 y compatible con esbuild, ts-jest y `@types/node` | SC + LC | T0.3 — validado en local; falta confirmar en AWS al desplegar |
+| VT-2 | TransactWriteItems para lotes ≤ 49: verificar que 2+2×49=100 acciones no excede el límite y que el agregado de 4 MB se respeta | LC | T3.1 |
+| VT-3 | Bloqueo atómico por usuario (`active_batch_id`): dos peticiones paralelas del mismo usuario no crean dos lotes activos | LC | T3.1 (test de concurrencia) |
+| VT-4 | Presigned POST (`CreatePresignedPost`) funciona desde Chrome Android y Safari iOS sin errores CORS | JB + SC | T3.6 |
+| VT-5 | `HeadObject` funciona correctamente desde `ResponsesFunction` con los permisos IAM definidos (`s3:GetObject`) | LC | T3.3 |
+| VT-6 | Script `configure-google-idp.sh` configura el Identity Provider correctamente y el login con Google produce token con `cognito:groups` | SC | T1.1b |
 | VT-7 | `ExportFunction` procesa 100.000 registros paginando DynamoDB sin agotar memoria ni timeout (300 s) | LC | T6.2 |
-| VT-8 | `batch-cleanup` libera exactamente las asignaciones en estado `"asignada"` y no afecta las ya respondidas/saltadas | LC | T3.2 (test de idempotencia) |
-| VT-9 | Tabla `Idempotency` con TTL en `expires_at` (entero Unix epoch) expira correctamente. Verificar que no se usa para control de concurrencia (DynamoDB TTL es asíncrono) | LC | T2.1, T3.3 |
+| VT-8 | `batch-cleanup` libera exactamente las asignaciones en estado `"asignada"` y no las ya respondidas/saltadas | LC | T3.2 (test de idempotencia) |
+| VT-9 | Tabla `Idempotency` con TTL en `expires_at` (entero Unix epoch) expira correctamente. DynamoDB TTL es asíncrono y no debe usarse para control de concurrencia. | LC | T2.1, T3.3 |
 | VT-10 | La liberación de reserva individual en `POST /responses` no produce condiciones de carrera con `batch-cleanup` | LC | T3.3, T3.2 |
 | VT-11 | La condición `estado_revision = "pendiente"` en el `UpdateItem` de reserva en `GET /review/next` impide reservar una muestra ya revisada | LC | T4.1 |
+| VT-12 | SQS `VisibilityTimeout` = 360 s garantiza que la Lambda de exportación (timeout 300 s) no vea mensajes duplicados en condiciones normales | SC + LC | T1.6, T6.2 |
 
 ---
 
-## 9. Estado final de cada hallazgo
+## 8. Verificación cruzada de los cinco documentos
 
-| ID | Título (resumen) | Estado |
-|----|-----------------|--------|
-| A-01 | GSI batch-cleanup global | `Corregido documentalmente` |
-| A-02 | Presigned POST en lugar de PUT | `Corregido documentalmente` |
-| A-03 | Límite 100 acciones TransactWriteItems | `Corregido documentalmente` |
-| A-04 | Reintento en reserva de auditoría | `Corregido documentalmente` |
-| A-05 | Verificar propietario de reserva | `Corregido documentalmente` |
-| A-06 | Idempotencia atómica con tabla dedicada | `Corregido documentalmente` |
-| A-07 | GSI para listar colaboradores | `Corregido documentalmente` |
-| A-08 | Desnormalización para métricas | `Corregido documentalmente` |
-| A-09 | Campo `estado` inexistente en Usuarios | `Corregido documentalmente` |
-| A-10 | Contradicción lote parcial vs error 400 | `Corregido documentalmente` |
-| A-11 | `respuesta_id` generado por el frontend | `Corregido documentalmente` |
-| A-12 | `sessionStorage` insuficiente → `localStorage` | `Corregido documentalmente` |
-| A-13 | Runtime Node.js 26.x | `Pendiente de validación técnica` (T0.3) |
-| A-14 | Secreto Google OAuth en SSM SecureString | `Corregido documentalmente` |
-| A-15 | Exportación asíncrona con SQS | `Corregido documentalmente` |
-| A-16 | F9 P1 en flujo P0 | `Corregido documentalmente` |
-| A-17 | Contadores específicos de las primeras 20 respuestas | `Corregido documentalmente` |
-| A-18 | Separación de `estado_verificacion` y `estado_cuenta` | `Corregido documentalmente` |
-| A-19 | Liberación de reservas tarjeta a tarjeta | `Corregido documentalmente` |
-| A-20 | Estimación de costos inconsistente | `Corregido documentalmente` |
+### Cobertura de requisitos P0
 
-Ningún hallazgo está marcado como `No cubierto`. La única decisión con estado `Pendiente de validación técnica` que podría bloquear la Fase 1 es A-13 (Node.js 26.x), que se resuelve en T0.3.
+| Requisito | PRD | Requirements | Design | Tasks |
+|-----------|-----|-------------|--------|-------|
+| F1 Autenticación | ✓ §7 | ✓ §1 F1 | ✓ §2.1, §4.1 | ✓ T0.5, T1.1a, T1.1b, T2.2, T3.4 |
+| F2 Lotes | ✓ §7 | ✓ §1 F2 | ✓ §4.2, §5.2 | ✓ T3.1, T3.2 |
+| F3 Tarjeta | ✓ §7 | ✓ §1 F3 | ✓ §6.3 | ✓ T3.5, T3.6 |
+| F4 Guardado | ✓ §7 | ✓ §1 F4 | ✓ §4.3, §5.2 | ✓ T2.3, T3.3, T3.5, T3.6 |
+| F5 Banco | ✓ §7 | ✓ §1 F5 | ✓ §4.4 | ✓ T2.4, T5.1 |
+| F6 Auditoría | ✓ §7 | ✓ §1 F6 | ✓ §4.5, §5.3 | ✓ T4.1, T4.2 |
+| F7 Exportación | ✓ §7 | ✓ §1 F7 | ✓ §4.7 | ✓ T6.2, T6.3 |
+
+### Cobertura de requisitos P1
+
+| Requisito | PRD | Requirements | Design | Tasks |
+|-----------|-----|-------------|--------|-------|
+| F8 Historial | ✓ §8 | ✓ §2 F8 | ✓ §4.5 GET /reviews | ✓ T4.1, T4.3 |
+| F9 Asignación ponderada | ✓ §8 | ✓ §2 F9 | ✓ §4.2 | ✓ T3.1 |
+| F10 Verificado | ✓ §8 | ✓ §2 F10 | ✓ §4.8, §5.4 | ✓ T4.1, T2.5, T5.2 |
+| F11 Dashboard | ✓ §8 | ✓ §2 F11 | ✓ §4.6 | ✓ T6.1, T6.4 |
+
+### Consistencia de componentes clave
+
+| Componente | design.md | tasks.md | Consistente |
+|-----------|-----------|----------|-------------|
+| 10 Lambdas | §8.1 lista las 10 | T2.2–T2.5, T3.1–T3.3, T4.1, T6.1–T6.2 | ✓ |
+| 7 tablas DynamoDB | §3 define las 7 | T1.2 | ✓ |
+| GSI Lotes (dos) | `user_id-estado-index`, `estado-ultima_actividad-index` | T1.2, T3.1, T3.2 | ✓ |
+| IdempotencyTable TTL en N | §3.7 `expires_at` tipo N | T2.1 (lib/idempotency.ts) | ✓ |
+| Presigned POST | §2.5 flujo de subida | T2.3, T3.6 | ✓ |
+| SQS VisibilityTimeout | §2.6 1800 s (corregido) | T1.6 (corregido) | ✓ |
+| Batch-cleanup tres Queries | §5.5 | T3.2 | ✓ |
+| Búsqueda por frase | §4.5 GET /reviews | T4.1 | ✓ |
+| T0.5 inicialización SAM | — | T0.5 | ✓ |
+| DP-1 Node.js 26.x | §11 DP-1 | T0.3 | ✓ |
+
+---
+
+## 4b. Hallazgos adicionales — revisión final v1.4
+
+### A-31 — Idempotencia de POST /responses no era atómica
+- **Severidad:** Alta
+- **Descripción:** Un `PutItem` condicional en `Idempotency` seguido de operaciones separadas en `Respuestas`, `Lotes`, `Asignaciones`, `Lexico_Base` y `Usuarios` no es atómico. Un fallo entre el primer `PutItem` y los siguientes deja una clave registrada sin respuesta, impidiendo reintentar.
+- **Corrección:** toda la operación usa una única `TransactWriteItems` con 6 acciones (normal) u 8 (con DP-8 aprobado). La condición `attribute_not_exists(idempotency_key)` dentro de la transacción es la garantía real. Si la transacción falla en una acción que no sea idempotencia, la clave no queda registrada y el cliente puede reintentar.
+- **Estado:** `Corregido documentalmente` — VT-9 actualizado.
+- **Responsable de validación:** LC (T3.3)
+
+### A-32 — Compensación de lotes no era atómica entre Asignaciones y Lexico_Base
+- **Severidad:** Alta
+- **Descripción:** El batch-cleanup actualizaba Asignaciones y Lexico_Base en operaciones separadas. Un fallo entre ambas podía dejar una asignación liberada pero su reserva sin decrementar (o viceversa).
+- **Corrección:** se usa `TransactWriteItems` con dos acciones por par: cambio de estado en Asignaciones (condición `estado = "asignada"`) y decremento en Lexico_Base (condición `reservas_activas >= 1`). El `active_batch_id` del usuario se limpia solo después de completar todas las compensaciones.
+- **Estado:** `Corregido documentalmente`
+- **Responsable de validación:** LC (T3.2)
+
+### A-33 — Contadores de verificación no identificaban las primeras 20 respuestas
+- **Severidad:** Alta
+- **Descripción:** La condición `primeras_revisiones_completadas < 20` en `POST /reviews` no garantizaba que la respuesta revisada fuera de las primeras 20 del colaborador. Las re-revisiones podían incrementar el contador dos veces.
+- **Corrección:** se añaden tres campos: `orden_colaborador` y `ciclo_verificacion` en `Respuestas`, y `orden_verificacion_ciclo` en `Usuarios`. El campo `contada_en_verificacion` en `Respuestas` evita el doble conteo mediante `UpdateItem` condicional.
+- **Estado:** `Corregido documentalmente`
+- **Responsable de validación:** LC (T4.1)
+
+### A-34 — `texto_es` ausente en Revisiones impedía la búsqueda por frase
+- **Severidad:** Media
+- **Descripción:** §4.5 usaba `contains(texto_es, :frase)` en `GET /reviews`, pero la tabla `Revisiones` no tenía el campo `texto_es` ni los GSIs proyectaban ese atributo.
+- **Corrección:** `texto_es` desnormalizado en `Revisiones` al crear el registro. Los GSIs `revisor_id-fecha-index` y `respuesta_id-fecha-index` usan proyección `ALL`.
+- **Estado:** `Corregido documentalmente`
+
+### A-35 — Consulta de colaboradores activos inválida en DynamoDB
+- **Severidad:** Alta
+- **Descripción:** §4.6 y T6.1 usaban `Query` con `timestamp >= (ahora - 24h)` en el GSI `estado_revision-timestamp-index`. Este GSI tiene `estado_revision` como PK y `timestamp` como SK. No se puede consultar el SK sin especificar el PK. Una Query con solo condición de SK no es válida.
+- **Corrección:** tres Queries separadas (una por cada valor de `estado_revision`: `"pendiente"`, `"aprobada"`, `"rechazada"`), cada una con `KeyConditionExpression: estado_revision = :e AND timestamp >= :t`. Los `speaker_uuid` se acumulan y deduplicан entre las tres.
+- **Estado:** `Corregido documentalmente`
+- **Responsable de validación:** LC (T6.1)
+
+### A-36 — Exportación no era reanudable y la URL de descarga podía quedar obsoleta
+- **Severidad:** Alta
+- **Descripción:** §4.7 describía el procesamiento como una única ejecución de Lambda (300 s), sin checkpoints ni mecanismo de continuación. Para 100.000 registros esto podía no ser suficiente. Además, la URL presigned GET se almacenaba en el job state, lo que la hacía inaccesible después de 1 hora.
+- **Corrección:** procesamiento reanudable por lotes de 10.000 registros con checkpoints (`last_evaluated_key`, `upload_id`, `parts`) en el job state. La Lambda encola un mensaje de continuación cuando quedan más registros. `GET /admin/export/{job_id}` genera una nueva presigned GET URL en el momento de la consulta; solo se almacena la `s3_key`.
+- **Estado:** `Corregido documentalmente`
+- **Responsable de validación:** LC (T6.2)
+
+### A-37 — API de Amplify v5 usada en un stack v6
+- **Severidad:** Media
+- **Descripción:** §2.1 y §5.1 usaban `Auth.currentAuthenticatedUser({ bypassCache: true })`, que es la API de Amplify v4/v5. El stack usa `@aws-amplify/auth` v6 cuya API es distinta.
+- **Corrección:** reemplazado por `fetchAuthSession({ forceRefresh: true })` importado de `aws-amplify/auth`.
+- **Estado:** `Corregido documentalmente`
+- **Responsable de validación:** JB (T3.4)
+
+### A-38 — DP-8 descrito como activo cuando es una decisión pendiente
+- **Severidad:** Media
+- **Descripción:** §4.3 describía la aprobación automática para colaboradores verificados como si fuera el comportamiento por defecto, usando `muestreo_contador % 10 == 1`. DP-8 todavía está pendiente de aprobación del equipo.
+- **Corrección:** la aprobación automática está deshabilitada por defecto (`ENABLE_AUTO_APPROVE=false`). Solo se activa cuando DP-8 esté aprobado y se configure la variable de entorno. Las acciones 7 y 8 de la `TransactWriteItems` solo se incluyen con DP-8 habilitado.
+- **Estado:** `Corregido documentalmente`
+
+---
+
+## 10. Validaciones técnicas actualizadas
+
+| ID | Validación | Estado |
+|----|-----------|--------|
+| VT-1 | `nodejs26.x` disponible en Lambda us-east-2 y compatible con esbuild/ts-jest | `Validado en local` (T0.3): `sam validate --lint`, `sam build` y `sam local invoke` con `public.ecr.aws/lambda/nodejs:26-rapid-x86_64`. La disponibilidad en la cuenta/región real se confirma en el primer despliegue (no realizado). |
+| VT-2 | TransactWriteItems ≤ 100 acciones y ≤ 4 MB para lotes de 49 | `Pendiente de validación técnica` (T3.1) |
+| VT-3 | Bloqueo atómico por usuario: dos peticiones paralelas → un solo lote | `Pendiente de validación técnica` (T3.1) |
+| VT-4 | Presigned POST funciona desde Chrome Android y Safari iOS | `Pendiente de validación técnica` (T3.6) |
+| VT-5 | HeadObject con permisos IAM correctos | `Pendiente de validación técnica` (T3.3) |
+| VT-6 | Script `configure-google-idp.sh` configura IdP y token incluye grupos | `Pendiente de validación técnica` (T1.1b) |
+| VT-7 | ExportFunction procesa 100.000 registros con procesamiento reanudable | `Pendiente de validación técnica` (T6.2) — diseño revisado a reanudable |
+| VT-8 | batch-cleanup solo libera asignaciones en estado `"asignada"` | `Pendiente de validación técnica` (T3.2) |
+| VT-9 | TransactWriteItems en `POST /responses` es atómica (incluye idempotencia y respuesta) | `Pendiente de validación técnica` (T3.3) |
+| VT-10 | Liberación de reserva en `POST /responses` no produce carreras con batch-cleanup | `Pendiente de validación técnica` (T3.3, T3.2) |
+| VT-11 | Condición `estado_revision = "pendiente"` en `GET /review/next` impide reservar muestra ya revisada | `Pendiente de validación técnica` (T4.1) |
+| VT-12 | SQS VisibilityTimeout = 1800 s suficiente para ExportFunction de 300 s | `Pendiente de validación técnica` (T1.6, T6.2) |
+| VT-13 | `fetchAuthSession({ forceRefresh: true })` funciona en Amplify v6 para renovar claims de grupo | `Pendiente de validación técnica` (T3.4) |
+| VT-14 | Tres Queries separadas en T6.1 correctas para colaboradores activos en 24 h | `Pendiente de validación técnica` (T6.1) |
+
+---
+
+## 11. Registro de implementación T0.1–T0.5, T1.2–T1.3, T2.1, T2.3 y T3.1–T3.3
+
+Esta sección registra las decisiones y evidencias de la ejecución de las tareas de la Fase 0, la persistencia base (T1.2–T1.3), T2.1, T2.3 y las Lambdas de Fase 3 (T3.1–T3.3). No sustituye el historial de auditoría anterior; lo complementa con el estado posterior a la implementación local.
+
+| Tarea | Decisión / resultado | Evidencia |
+|-------|----------------------|-----------|
+| T0.1 | Se mantiene la ruta canónica `plataforma_Amta/frontend/` (design.md §6.1) para no romper el trabajo existente. La estructura interna `src/` sigue la convención del diseño; las carpetas de `features`, `hooks` y `components` que pertenecen a tareas posteriores se crearán en su propia tarea. Frontend fijado a React `^18.3.1`, TypeScript `^5.9.3` y Vite `^5.4.21`. Se añadió `.gitignore` en la raíz. | `npm ci` (React 18.3.1, TS 5.9.3, Vite 5.4.21), `npm run lint`, `npm test` (41 pruebas) y `npm run build` sin errores. |
+| T0.1 | **Compatibilidad con Node 26:** el global experimental `localStorage` de Node queda `undefined` sin `--localstorage-file` y tapa el de jsdom, lo que hacía fallar 8 tests con las dependencias correctas. Se añadió `src/test/setup.ts` (restaura el Storage de jsdom) y se registró en `vitest.config.ts`. | 41/41 tests, `npm run build` y `npm run lint` verdes en Node.js 26.7.0. |
+| T0.1 | **DP-13 permanece pendiente:** JB no ha confirmado formalmente Tailwind. El frontend actual usa CSS plano; no se añadió Tailwind para no adelantar una decisión no confirmada. | Sin cambios de estilo en esta tarea. |
+| T0.2 | Se crean `.env.example` en la raíz y en `plataforma_Amta/frontend/`, con todas las variables `VITE_*` sin valores reales. El README documenta la copia a `.env.local` y la generación con `scripts/load-env.sh` (T1.8). | `.env.local` queda cubierto por los `.gitignore`; `.env.example` no se ignora. |
+| T0.3 | Runtime actualizado a `nodejs26.x` en `template.yaml` y `engines` de `backend/package.json` a `>=26.0.0`. DP-1 marcado como resuelto. | `sam validate --lint` pasa; `sam build` compila con runtime `nodejs26.x`; `sam local invoke` ejecuta la imagen `public.ecr.aws/lambda/nodejs:26-rapid-x86_64` y devuelve 200. |
+| T0.3 | La validación se ejecutó en un host con Node.js 26.7.0. `sam local invoke` usa la imagen `public.ecr.aws/lambda/nodejs:26-rapid-x86_64`, ejecuta `HelloWorldFunction` y devuelve 200. La disponibilidad en la cuenta/región real de AWS se confirmará en el primer despliegue (no realizado). | VT-1 actualizado a «Validado en local». |
+| T0.4 | `samconfig.toml` separa `aru-dev` (perfil por defecto) y `aru-prod` (`--config-env prod`), conforme a design.md §8.4. La tarea mencionaba `aru-prod` como `stack_name` por defecto, pero el diseño prohíbe usar producción durante el desarrollo; se prioriza el diseño. Se usan los `parameter_overrides` de §8.4. | `sam validate --lint` y `sam validate --lint --config-env prod` pasan. |
+| T0.5 | `template.yaml` reemplazado por el esqueleto Aru con `Transform`, descripción, `Globals`, los cinco `Parameters` y los seis `Outputs` del diseño. Los valores de los outputs son placeholders que cada tarea T1.x reemplaza sin cambiar nombres ni estructura. | `sam validate --lint` pasa. |
+| T0.5 | `backend/src/functions/` y `backend/src/lib/` ya existían por la implementación de T2.1; no se eliminó código. `hello-world/` y su función se conservan temporalmente como prueba de humo del runtime; se retirarán cuando exista la primera función real. | Estructura verificada en el repositorio. |
+| T1.2 | Se añaden las 7 tablas de `design.md` §3 (`LexicoBaseTable`, `UsuariosTable`, `LotesTable`, `AsignacionesTable`, `RespuestasTable`, `RevisionesTable`, `IdempotencyTable`) con sus GSI, PK/SK y proyecciones exactas. Todas en `PAY_PER_REQUEST`; `IdempotencyTable` con TTL en `expires_at`. | `sam validate --lint` y `sam build` pasan; 7/7 tablas con `PAY_PER_REQUEST`; GSI contrastados uno a uno contra `design.md` §3. |
+| T1.2 | **Validación local, sin despliegue.** El DoD pide «tablas desplegadas»; el despliegue se pospone a una cuenta AWS de pruebas antes de pasar al proyecto real. La definición del template es la validada. | Código integrado en `develop`; despliegue pendiente. |
+| T1.3 | `AudioBucket` con nombre `aru-audio-${AWS::AccountId}-${Environment}`, Block Public Access total, SSE-S3 (`AES256`), sin versionado y CORS `POST`/`GET` con `AllowedOrigins` parametrizado por `FrontendOrigin`. El output `AudioBucketName` pasa de placeholder a `!Ref AudioBucket`. | `sam validate --lint` pasa; configuración contrastada con `design.md` §2.5. |
+| T1.3 | **Pendiente de validación end-to-end.** Los criterios «subir sin presigned URL → 403» y el DoD (presigned POST desde navegador sin errores CORS) requieren desplegar el bucket y la Lambda `upload-url` (T2.3); se probarán en la cuenta de pruebas. | Código integrado en `develop`; T1.3 no se marca completada. |
+| T2.1 | Estructura `backend/src/{functions,lib}` y los ocho módulos de `lib/`: `types` (7 tablas), `errors`, `auth`, `validation`, `dynamo`, `s3` (presigned POST/GET + HeadObject), `idempotency` (PutItem condicional + `request_hash`) y `verification` (18/20 y muestreo 1/10). Incluye 6 suites con 60 pruebas. Se usa `jest.config.js` en lugar de `jest.config.ts` para no depender de `ts-node`. | `tsc -p src/tsconfig.json` sin errores y `npm test` con 60/60 pruebas en Node.js 26.7.0. |
+| T2.1 | Integración con el esqueleto de T0.5: `s3.ts` lee `AUDIO_PRESIGNED_TTL_SECONDS`, variable que el template ya define en `Globals`. Las variables `TABLE_*` quedan pendientes hasta que T1.2 cree las tablas. | Nombres de variables contrastados contra `backend/template.yaml`. |
+| T3.1 | `backend/src/functions/batches/{handler,service}.ts`. Creación con bloqueo atómico (`attribute_not_exists(active_batch_id) OR attribute_type(active_batch_id, :tipoNulo)`), lote ≤ 49 en una transacción y > 49 en bloques de 49. Selección por menor cobertura con desempate aleatorio; excluye asignaciones previas y elementos en `N_máx`. `LoteItem` gana `requested_size` para calcular `partial` (hueco de design.md §3.3). | `npm run typecheck` y `npm test` (86/86). Tests de lote parcial, 0 disponibles (400), concurrencia (409), 500 elementos (≤ 100 acciones por transacción) y fallo de fase 2 (lote `fallido`). |
+| T3.1 | **Criterio corregido:** la aceptación decía que al fallar la fase 2 se limpia `active_batch_id`; se corrigió en `tasks.md` para que coincida con design.md §4.2 y T3.2: se conserva hasta que batch-cleanup compense. El lote queda `fallido` y el bloqueo se mantiene. | Texto actualizado; el test verifica que no se limpia. |
+| T3.3 | `backend/src/functions/responses/{handler,service}.ts`. `TransactWriteItems` de 5–6 acciones: idempotencia condicional, respuesta, asignación, `reservas_activas`, avance/completado del lote y aportes/`active_batch_id`. `HeadObject` + prefijo `audios/{speaker_uuid}/`. DP-8 deshabilitado: todo `pendiente`. `orden_colaborador` y `ciclo_verificacion` se guardan. | Tests: replay por mismo body, 409 por body distinto, carrera resuelta por la condición de idempotencia, 500 en fallo no-idempotente, `HeadObject` 404 → 400, prefijo inválido → 400, suspendido → 403, última tarjeta limpia el bloqueo y DP-8. |
+| T3.3 | **Contrato de respuesta:** design.md §2.2 describe un sobre `{data}`; design.md §4 y el frontend (`api.ts`) esperan el objeto directo. Se usa `jsonResponse` (directo) para no romper el frontend ya mergeado. | Tests de handler verifican 201/200/400/403 con body directo. |
+| T3.2 | `backend/src/functions/batch-cleanup/{handler,service}.ts`. Tres Queries por estado en el GSI `estado-ultima_actividad-index` (activo/provisionando con corte de 72 h; fallido sin corte). Compensación por pares en transacciones de hasta 24 pares (48 acciones), con reintento par a par si un bloque se cancela. `active_batch_id` se limpia después de compensar. | `npm run typecheck` y `npm test` (94/94). Tests: 73 h → vencido, 71 h no toca, solo `asignada` se libera, idempotencia, `fallido` → `fallido_compensado`, fallo de compensación conserva el bloqueo y tres Queries separadas. |
+| T3.2 | **Prueba de integración real:** se levantó DynamoDB Local y se ejecutó `sam local invoke BatchCleanupFunction` con un lote de 73 h. Resultado: `lotes_revisados: 1`, `vencidos: 1`, `reservas_liberadas: 2`, `errores: 0`; lote `vencido`, `active_batch_id` NULL, p1/p3 `liberada`, p2 `respondida` y reservas 0. La segunda invocación no encontró lotes (idempotencia). | Evidencia de ejecución local; las variables de endpoint se revirtieron del template. |
+| T3.2 | **Orden de operaciones:** se compensa antes de marcar el lote y se limpia `active_batch_id` al final, para que un fallo a mitad no deje el lote fuera de las consultas ni al usuario bloqueado. Condición de Usuarios `active_batch_id = lote_id`. | Documentado; cumple la invariante de la aceptación. |
+| T3.2 | `esbuild` se movió de `devDependencies` a `dependencies` en `backend/package.json` para que el builder de SAM lo encuentre al empaquetar. La función queda definida en `template.yaml`; la regla `BatchCleanupRule` es T1.7. | `sam validate --lint` y `sam build` pasan. |
+| T2.3 | `backend/src/functions/upload-url/{handler,service}.ts`. Valida UUID v4, `content_type` (`audio/webm`/`audio/mp4`), lote del usuario y activo, `palabra_id` en `indice_actual`, cuenta activa y consentimiento. La clave usa el `user_id` del token, nunca un speaker del body; soporta `_v{n}`. Devuelve `{url, fields, audio_key}` directo. | `npm run typecheck` y `npm test` (104/104). Tests: content_type inválido → 400, lote de otro usuario → 404, lote no activo → 409, tarjeta fuera de orden → 409, suspendido → 403, speaker del body ignorado, TTL 900 y `maxBytes` 10 MB. |
+| T2.3 | **Prueba de integración real:** DynamoDB Local + `sam local invoke UploadUrlFunction`. Respuesta 200 con `audio_key = audios/u1/{respuesta_id}.webm`; la `Policy` decodificada incluye `content-length-range [1, 10485760]` y expiración a 900 s. | Evidencia local; variables de endpoint/tablas se revirtieron del template. |
+| T2.3 | **IAM:** design.md §8.3 no asigna DynamoDB a `UploadUrlFunction`, pero las validaciones exigen GetItem en Lotes y Usuarios. Se añadieron `DynamoDBReadPolicy` para ambas tablas y `s3:PutObject` en `audios/*`. La ruta HTTP se cablea en T1.4. | `sam validate --lint` y `sam build` pasan. |
+| T2.3 y T3.1–T3.3 | **Pendiente fuera de estas tareas:** cableado de rutas HTTP en `template.yaml` (T1.4/T1.5) y regla EventBridge de batch-cleanup (T1.7). | Código y pruebas en `develop`; sin despliegue. |
+
+**Consecuencia para tareas siguientes:** T1.1a–T1.7 deben reemplazar los placeholders de `ApiBaseUrl`, `UserPoolId`, `UserPoolClientId`, `CognitoHostedUIDomain` y `ExportQueueUrl` por referencias a los recursos reales, manteniendo los nombres de los outputs y de los parámetros. Con las tablas ya creadas (T1.2), las funciones deben declarar las variables `TABLE_*` que consume `backend/src/lib/dynamo.ts` (T1.5/T2.x).
+
+---
+
+| Versión | Cambios |
+|---------|---------|
+| v1.0–v1.2 | Versiones intermedias. Hallazgos A-01 a A-12. |
+| v1.3 | Reconstruido tras eliminación accidental. Hallazgos A-01 a A-20. |
+| v1.4 (rev. final) | Hallazgos A-31 a A-45. Corregida idempotencia de respuestas a `TransactWriteItems` atómica. Corregida compensación de lotes (atómica por par asignación-reserva, `active_batch_id` limpiado solo al finalizar). Añadidos campos `orden_colaborador`, `ciclo_verificacion`, `contada_en_verificacion` en `Respuestas` y `orden_verificacion_ciclo` en `Usuarios`. Añadido `texto_es` y proyección ALL en GSIs de `Revisiones`. Corregida API de Amplify v6 (`fetchAuthSession`). Corregida consulta de métricas de colaboradores activos (tres Queries separadas). Exportación reanudable con checkpoints. URL de descarga regenerable por consulta. SQS VisibilityTimeout = 1800 s. Escaneado de secretos con Gitleaks. DP-8 deshabilitado por defecto. Ruta canónica frontend y entornos dev/prod separados. |

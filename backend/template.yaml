@@ -1,49 +1,387 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: >
-  backend
+  Aru — plataforma de formularios español–aymara.
 
-  Sample SAM Template for backend
-  
-# More info about Globals: https://github.com/awslabs/serverless-application-model/blob/master/docs/globals.rst
+  Esqueleto de infraestructura backend (T0.5). Define los parámetros,
+  convenciones y outputs del diseño v1.4. Las funciones y los recursos de
+  infraestructura restantes se añaden en T1.1a–T1.7 y T2.2–T6.2.
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - prod
+    Description: Entorno de despliegue (dev o prod).
+
+  BatchExpiryHours:
+    Type: Number
+    Default: 72
+    MinValue: 1
+    Description: Horas sin actividad antes de vencer un lote (DP-4).
+
+  AudioPresignedTtl:
+    Type: Number
+    Default: 900
+    MinValue: 1
+    Description: TTL en segundos de las presigned URLs de audio (NF5).
+
+  FrontendOrigin:
+    Type: String
+    Default: http://localhost:5173
+    Description: Origen del frontend permitido por CORS (T1.3, T1.4).
+
+  NMax:
+    Type: Number
+    Default: 5
+    MinValue: 1
+    Description: N_máx de cobertura por elemento (DP-3).
+
 Globals:
   Function:
-    Timeout: 3
+    Runtime: nodejs26.x
+    Architectures:
+      - x86_64
+    Environment:
+      Variables:
+        ENVIRONMENT: !Ref Environment
+        BATCH_EXPIRY_HOURS: !Ref BatchExpiryHours
+        AUDIO_PRESIGNED_TTL_SECONDS: !Ref AudioPresignedTtl
+        N_MAX: !Ref NMax
 
 Resources:
+  # Función de humo temporal, heredada del template Hello World. Permite
+  # validar el runtime nodejs26.x con `sam local invoke` (T0.3). Se eliminará
+  # cuando exista la primera función real de Aru; no forma parte de las 10
+  # funciones del diseño.
   HelloWorldFunction:
-    Type: AWS::Serverless::Function # More info about Function Resource: https://github.com/awslabs/serverless-application-model/blob/master/versions/2016-10-31.md#awsserverlessfunction
+    Type: AWS::Serverless::Function
     Properties:
       CodeUri: hello-world/
       Handler: app.lambdaHandler
-      Runtime: nodejs22.x
-      Architectures:
-        - x86_64
       Events:
         HelloWorld:
-          Type: Api # More info about API Event Source: https://github.com/awslabs/serverless-application-model/blob/master/versions/2016-10-31.md#api
+          Type: Api
           Properties:
             Path: /hello
             Method: get
-    Metadata: # Manage esbuild properties
+    Metadata:
       BuildMethod: esbuild
       BuildProperties:
         Minify: true
         Target: "es2020"
         Sourcemap: true
-        EntryPoints: 
-        - app.ts
+        EntryPoints:
+          - app.ts
+
+  # ---------------------------------------------------------------------------
+  # T1.2 — Persistencia DynamoDB (design.md §3)
+  # Todas las tablas usan PAY_PER_REQUEST. Solo se declaran en
+  # AttributeDefinitions los atributos que forman claves de tabla o de GSI.
+  # ---------------------------------------------------------------------------
+  LexicoBaseTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: palabra_id
+          AttributeType: S
+        - AttributeName: estado
+          AttributeType: S
+        - AttributeName: creado_en
+          AttributeType: S
+      KeySchema:
+        - AttributeName: palabra_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: estado-creado_en-index
+          KeySchema:
+            - AttributeName: estado
+              KeyType: HASH
+            - AttributeName: creado_en
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  UsuariosTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: cognito_sub
+          AttributeType: S
+        - AttributeName: estado_verificacion
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: cognito_sub-index
+          KeySchema:
+            - AttributeName: cognito_sub
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+        - IndexName: estado_verificacion-index
+          KeySchema:
+            - AttributeName: estado_verificacion
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  LotesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: lote_id
+          AttributeType: S
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: estado
+          AttributeType: S
+        - AttributeName: ultima_actividad
+          AttributeType: S
+      KeySchema:
+        - AttributeName: lote_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: user_id-estado-index
+          KeySchema:
+            - AttributeName: user_id
+              KeyType: HASH
+            - AttributeName: estado
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: estado-ultima_actividad-index
+          KeySchema:
+            - AttributeName: estado
+              KeyType: HASH
+            - AttributeName: ultima_actividad
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  AsignacionesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: palabra_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+        - AttributeName: palabra_id
+          KeyType: RANGE
+
+  RespuestasTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: respuesta_id
+          AttributeType: S
+        - AttributeName: estado_revision
+          AttributeType: S
+        - AttributeName: timestamp
+          AttributeType: S
+        - AttributeName: palabra_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: respuesta_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: estado_revision-timestamp-index
+          KeySchema:
+            - AttributeName: estado_revision
+              KeyType: HASH
+            - AttributeName: timestamp
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: palabra_id-timestamp-index
+          KeySchema:
+            - AttributeName: palabra_id
+              KeyType: HASH
+            - AttributeName: timestamp
+              KeyType: RANGE
+          Projection:
+            ProjectionType: INCLUDE
+            NonKeyAttributes:
+              - speaker_uuid
+              - estado_revision
+              - traduccion_aymara
+
+  RevisionesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: revision_id
+          AttributeType: S
+        - AttributeName: respuesta_id
+          AttributeType: S
+        - AttributeName: fecha
+          AttributeType: S
+        - AttributeName: revisor_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: revision_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: respuesta_id-fecha-index
+          KeySchema:
+            - AttributeName: respuesta_id
+              KeyType: HASH
+            - AttributeName: fecha
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: revisor_id-fecha-index
+          KeySchema:
+            - AttributeName: revisor_id
+              KeyType: HASH
+            - AttributeName: fecha
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  IdempotencyTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: idempotency_key
+          AttributeType: S
+      KeySchema:
+        - AttributeName: idempotency_key
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+
+  # ---------------------------------------------------------------------------
+  # T1.3 — Bucket privado de audio (design.md §2.5)
+  # Versionado desactivado: no se declara VersioningConfiguration.
+  # ---------------------------------------------------------------------------
+  AudioBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "aru-audio-${AWS::AccountId}-${Environment}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins:
+              - !Ref FrontendOrigin
+            AllowedMethods:
+              - POST
+              - GET
+            AllowedHeaders:
+              - "*"
+            MaxAge: 3000
+
+  # T3.2 — limpieza horaria de lotes vencidos. La regla EventBridge se
+  # define en T1.7.
+  BatchCleanupFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/functions/batch-cleanup/handler.handler
+      Timeout: 60
+      Environment:
+        Variables:
+          TABLE_LOTES: !Ref LotesTable
+          TABLE_USUARIOS: !Ref UsuariosTable
+          TABLE_ASIGNACIONES: !Ref AsignacionesTable
+          TABLE_LEXICO: !Ref LexicoBaseTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref LotesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsuariosTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AsignacionesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref LexicoBaseTable
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2022"
+        Sourcemap: true
+        EntryPoints:
+          - src/functions/batch-cleanup/handler.ts
+
+  # T2.3 — presigned POST de audio. La ruta HTTP se cablea en T1.4.
+  UploadUrlFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/functions/upload-url/handler.handler
+      Timeout: 10
+      Environment:
+        Variables:
+          TABLE_LOTES: !Ref LotesTable
+          TABLE_USUARIOS: !Ref UsuariosTable
+          AUDIO_BUCKET: !Ref AudioBucket
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref LotesTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref UsuariosTable
+        - Statement:
+            - Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub "${AudioBucket.Arn}/audios/*"
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2022"
+        Sourcemap: true
+        EntryPoints:
+          - src/functions/upload-url/handler.ts
 
 Outputs:
-  # ServerlessRestApi is an implicit API created out of Events key under Serverless::Function
-  # Find out more about other implicit resources you can reference within SAM
-  # https://github.com/awslabs/serverless-application-model/blob/master/docs/internals/generated_resources.rst#api
-  HelloWorldApi:
-    Description: "API Gateway endpoint URL for Prod stage for Hello World function"
-    Value: !Sub "https://${ServerlessRestApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/Prod/hello/"
-  HelloWorldFunction:
-    Description: "Hello World Lambda Function ARN"
-    Value: !GetAtt HelloWorldFunction.Arn
-  HelloWorldFunctionIamRole:
-    Description: "Implicit IAM Role created for Hello World function"
-    Value: !GetAtt HelloWorldFunctionRole.Arn
+  # Los valores de infraestructura se reemplazan por referencias reales a
+  # medida que se completan las tareas. Los outputs restantes conservan
+  # placeholders hasta su tarea correspondiente.
+  ApiBaseUrl:
+    Description: URL base del HTTP API (placeholder; se completa en T1.4).
+    Value: "pending-t1.4"
+
+  UserPoolId:
+    Description: ID del User Pool de Cognito (placeholder; se completa en T1.1a).
+    Value: "pending-t1.1a"
+
+  UserPoolClientId:
+    Description: Client ID del User Pool (placeholder; se completa en T1.1a).
+    Value: "pending-t1.1a"
+
+  CognitoHostedUIDomain:
+    Description: Dominio del Hosted UI (placeholder; se completa en T1.1a).
+    Value: "pending-t1.1a"
+
+  AudioBucketName:
+    Description: Nombre del bucket de audio.
+    Value: !Ref AudioBucket
+
+  ExportQueueUrl:
+    Description: URL de la cola de exportación (placeholder; se completa en T1.6).
+    Value: "pending-t1.6"

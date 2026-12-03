@@ -1,8 +1,8 @@
 # Aru — Backlog de implementación
 
-**Versión:** 1.3  
-**Basado en:** `PRD.md` v1.3 · `specs/requirements.md` v1.3 · `specs/design.md` v1.3  
-**Estado inicial de todas las tareas:** pendiente
+**Versión:** 1.4  
+**Basado en:** `PRD.md` v1.4 · `specs/requirements.md` v1.4 · `specs/design.md` v1.4  
+**Estado:** T0.1–T0.5, T1.2, T2.1, T2.3, T3.1, T3.2 y T3.3 completadas; T1.3 implementada pendiente de validación end-to-end (evidencia en `specs/audit.md` §11). El resto de tareas de fases posteriores permanece pendiente.
 
 **Equipo:**
 - **SC** — Sebastián Chacón: infraestructura AWS, SAM, Cognito, IAM, S3, CI/CD, monitoreo, costos, despliegue.
@@ -11,6 +11,24 @@
 
 **Prioridades:** P0 = MVP obligatorio · P1 = importante si MVP estable · P2 = nice to have, fuera del alcance inicial.
 
+**Cambios respecto a v1.3:**
+- Añadida T0.5 (inicialización SAM — SC).
+- Corregida T0.3 (Node.js 26.x — Active LTS, disponible en Lambda).
+- Corregida T0.4/T0.5 (entorno `aru-dev` para desarrollo; `aru-prod` separado).
+- Corregida T1.6 (SQS VisibilityTimeout = 1800 s; Event Source Mapping en T6.2).
+- Corregida T1.7 (EventBridge sin dependencia circular).
+- Corregida T1.8 (ruta canónica `plataforma_Amta/frontend/`).
+- Corregida T3.2 (Queries separadas por estado; liberación atómica de asignación-reserva; `active_batch_id` limpiado solo al finalizar compensación).
+- Corregida T3.3 (idempotencia y respuesta en misma `TransactWriteItems`; DP-8 deshabilitado por defecto; `orden_colaborador` y `ciclo_verificacion`).
+- Corregida T3.4 (Amplify v6: `fetchAuthSession({ forceRefresh: true })`).
+- Corregida T4.1 (contadores de verificación con `orden_colaborador`, `ciclo_verificacion`, `contada_en_verificacion`; `texto_es` en Revisiones).
+- Corregida T6.1 (tres Queries separadas para colaboradores activos; muestras pendientes como métrica explícita).
+- Corregida T6.2 (exportación reanudable con checkpoints; URL generada en cada consulta GET, no almacenada; Event Source Mapping aquí).
+- Corregida T6.3 (URL regenerable en cada consulta).
+- Separada exportación básica P0 (T6.3) de dashboard P1 (T6.4).
+- Corregida T7.1 (Gitleaks para escaneo de secretos).
+- Corregida T7.3 (tamaños de lote válidos mínimo 10).
+
 ---
 
 ## Fase 0 — Fundamentos del repositorio
@@ -18,24 +36,25 @@
 ### T0.1 — Resolver versiones del frontend y unificar estructura de carpetas
 | Campo | Valor |
 |-------|-------|
-| Requisito | DP-1, DP-12, DP-13 |
+| Requisito | DP-12, DP-13 |
 | Responsable | SC |
 | Apoyo | JB |
 | Estimación | 3 h |
 | Prioridad | P0 — bloqueante |
 | Dependencias | — |
 | Archivos | `plataforma_Amta/frontend/package.json`, raíz del repo, `.gitignore` raíz |
+| Estado | Completada — evidencia en `specs/audit.md` §11. DP-13 sigue pendiente de confirmación de JB. |
 
-**Descripción:** El `package.json` existente usa React 19 y TypeScript 7.0 beta (prereleases inestables para producción). El diseño especifica React 18 y TypeScript 5.x estable. La carpeta del frontend está en `plataforma_Amta/frontend/`; el diseño espera `frontend/`. Confirmar con JB la ubicación y versiones definitivas y actualizar `package.json` a versiones estables.
+**Descripción:** El `package.json` existente usa React 19 y TypeScript 7.0 beta. El diseño especifica React 18 y TypeScript 5.x estable. La carpeta del frontend está en `plataforma_Amta/frontend/`; el diseño espera `frontend/`. Confirmar con JB la ubicación y versiones definitivas.
 
 **Criterios de aceptación:**
 - `package.json` del frontend declara React `^18.x`, TypeScript `^5.x`, Vite `^5.x`.
-- La carpeta del frontend tiene la ubicación y estructura definidas en `design.md` §6.1.
+- Carpeta del frontend con la estructura definida en `design.md` §6.1.
 - `.gitignore` raíz excluye `node_modules/`, `.env*`, `dist/`, `.aws-sam/`.
 
-**Pruebas:** `npm install` sin errores; `npm run build` produce bundle sin errores de tipos.
+**Pruebas:** `npm install` sin errores; `npm run build` sin errores de tipos.
 
-**DoD:** DP-1 parcialmente resuelto (versión confirmada); DP-13 marcado como resuelto si JB confirma Tailwind.
+**DoD:** Versiones confirmadas; DP-13 marcado como resuelto si JB confirma Tailwind.
 
 ---
 
@@ -48,17 +67,18 @@
 | Prioridad | P0 — bloqueante |
 | Dependencias | T0.1 |
 | Archivos | `.env.example` (frontend y raíz), `README.md` |
+| Estado | Completada — evidencia en `specs/audit.md` §11. |
 
 **Criterios de aceptación:**
 - `.env.example` lista todas las `VITE_*` variables sin valores reales.
-- `README.md` describe cómo generar `.env.local` desde los outputs SAM con `scripts/load-env.sh`.
-- Ninguna variable real committed en el repositorio.
+- `README.md` describe cómo generar `.env.local` con `scripts/load-env.sh`.
+- Ninguna variable real committed.
 
-**DoD:** un miembro nuevo puede configurar el entorno local leyendo solo el README.
+**DoD:** Un miembro nuevo puede configurar el entorno leyendo solo el README.
 
 ---
 
-### T0.3 — Validar compatibilidad de Node.js 26.x
+### T0.3 — Validar compatibilidad del runtime de Node.js
 | Campo | Valor |
 |-------|-------|
 | Requisito | DP-1 |
@@ -66,17 +86,18 @@
 | Apoyo | LC |
 | Estimación | 2 h |
 | Prioridad | P0 — bloqueante |
-| Dependencias | T0.1 |
+| Dependencias | T0.5 |
 | Archivos | `backend/template.yaml`, `backend/package.json` |
+| Estado | Completada — DP-1 resuelto en `specs/audit.md`. |
 
-**Descripción:** Verificar que `nodejs26.x` está disponible en AWS Lambda (us-east-2), que las herramientas de build (esbuild, ts-jest) son compatibles y que las dependencias del backend no tienen incompatibilidades. Actualizar `template.yaml` con `Runtime: nodejs26.x`. Actualizar `@types/node` a la versión correspondiente.
+**Descripción:** El repositorio actualmente usa `nodejs22.x` en `template.yaml`. Node.js 26.x está disponible en AWS Lambda (Active LTS desde octubre de 2026, lanzado en mayo de 2026). Actualizar el runtime a `nodejs26.x` y verificar que las herramientas de build (esbuild, ts-jest) son compatibles. Esta tarea **no modifica código ni dependencias** — solo actualiza la configuración del runtime en `template.yaml` y valida que el proyecto puede compilar con esta versión.
 
 **Criterios de aceptación:**
 - `sam validate` pasa con `nodejs26.x`.
 - `sam local invoke` ejecuta una función de prueba sin errores.
 - DP-1 marcado como resuelto en `specs/audit.md`.
 
-**DoD:** `sam validate` verde; decisión DP-1 documentada como resuelta.
+**DoD:** `sam validate` verde con `nodejs26.x`; decisión DP-1 documentada.
 
 ---
 
@@ -87,13 +108,48 @@
 | Responsable | SC |
 | Estimación | 1 h |
 | Prioridad | P0 |
-| Dependencias | T0.3 |
+| Dependencias | T0.5 |
 | Archivos | `backend/samconfig.toml` |
+| Estado | Completada — evidencia en `specs/audit.md` §11. |
 
 **Criterios de aceptación:**
-- `stack_name = "aru-prod"`, `region = "us-east-2"`.
-- `parameter_overrides` incluye `Environment`, `BatchExpiryHours`, `AudioPresignedTtl`, `FrontendOrigin`.
 - `sam validate --lint` retorna 0 errores.
+- `stack_name = "aru-dev"` (entorno de desarrollo), `region = "us-east-2"`.
+- `parameter_overrides` incluye `Environment=dev`, `BatchExpiryHours`, `AudioPresignedTtl`, `FrontendOrigin`.
+- El perfil de producción (`aru-prod`) queda separado en la sección `[prod.deploy.parameters]`.
+
+---
+
+### T0.5 — Inicialización del proyecto AWS SAM y estructura base del backend
+| Campo | Valor |
+|-------|-------|
+| Requisito | NF9, toda la infraestructura backend |
+| Responsable | SC |
+| Apoyo | LC |
+| Estimación | 4 h |
+| Prioridad | P0 — **BLOQUEANTE** para toda la infraestructura |
+| Dependencias | — |
+| Archivos | `backend/template.yaml`, `backend/samconfig.toml`, `backend/src/` (estructura vacía) |
+| Estado | Completada — evidencia en `specs/audit.md` §11. |
+
+**Descripción:** El `backend/template.yaml` actual es el Hello World del template SAM inicial. Esta tarea lo reemplaza con el esqueleto de Aru. SC es el único responsable de crear y mantener el template SAM completo.
+
+La tarea incluye:
+1. Reemplazar `backend/template.yaml` con el esqueleto Aru v1.4: `Transform: AWS::Serverless-2016-10-31`, descripción, `Globals`, `Parameters` (Environment, BatchExpiryHours, AudioPresignedTtl, FrontendOrigin, NMax), `Outputs` (ApiBaseUrl, UserPoolId, UserPoolClientId, CognitoHostedUIDomain, AudioBucketName, ExportQueueUrl).
+2. El esqueleto no incluye todavía los 10 Lambdas completos. Incluye la estructura de los recursos y los placeholders necesarios para que LC pueda añadir las funciones sin modificar la estructura de Outputs ni parámetros.
+3. Crear la estructura de carpetas `backend/src/functions/` y `backend/src/lib/` vacías (sin código).
+4. Actualizar `backend/samconfig.toml` con `stack_name = "aru-dev"` para el entorno de desarrollo, `region = "us-east-2"`. El perfil de producción (`aru-prod`) se configura por separado en la sección `[prod.deploy.parameters]`.
+5. Ejecutar `sam validate --lint` sobre el esqueleto vacío y confirmar que pasa.
+
+**Criterios de aceptación:**
+- `backend/template.yaml` tiene `Transform: AWS::Serverless-2016-10-31`.
+- Los `Parameters` y `Outputs` del diseño están presentes.
+- La carpeta `hello-world/` puede coexistir o eliminarse (decisión de SC).
+- `sam validate --lint` pasa.
+
+**Pruebas:** `sam validate --lint` sin errores.
+
+**DoD:** El esqueleto SAM está en el repositorio y validado. LC puede empezar a añadir Lambdas. Las siguientes tareas de infraestructura (T1.1a a T1.7) amplían este mismo template.
 
 ---
 
@@ -106,17 +162,17 @@
 | Responsable | SC |
 | Estimación | 4 h |
 | Prioridad | P0 — bloqueante para auth |
-| Dependencias | T0.4 |
+| Dependencias | T0.5 |
 | Archivos | `backend/template.yaml` |
 
-**Descripción:** Definir en SAM: `AruUserPool`, `AruUserPoolDomain`, `AruUserPoolClient` (sin secret, flujo code, callbacks para dev y prod), `AdminsGroup`, `ReviewersGroup`, `CollaboratorsGroup`. El dominio Hosted UI es necesario para que `CognitoHostedUIDomain` sea un output válido del stack.
+**Descripción:** Añadir al template SAM: `AruUserPool`, `AruUserPoolDomain` (necesario para que `CognitoHostedUIDomain` sea un output válido), `AruUserPoolClient` (sin secret, flujo code, callbacks para dev y prod), `AdminsGroup`, `ReviewersGroup`, `CollaboratorsGroup`. El `AruGoogleIdP` se crea con placeholder; se configura después con T1.1b.
 
 **Criterios de aceptación:**
 - `sam validate` pasa.
 - Outputs `UserPoolId`, `UserPoolClientId`, `CognitoHostedUIDomain` presentes.
-- El Hosted UI acepta la URL de callback del frontend (dev y prod).
+- El Hosted UI acepta la URL de callback del frontend.
 
-**DoD:** despliegue exitoso; login con Google redirige correctamente al Hosted UI.
+**DoD:** Despliegue exitoso; login con Google redirige correctamente al Hosted UI.
 
 ---
 
@@ -130,14 +186,14 @@
 | Dependencias | T1.1a |
 | Archivos | `scripts/configure-google-idp.sh`, `README.md` |
 
-**Descripción:** El secreto de Google OAuth no puede inyectarse en SAM como SSM SecureString en la propiedad `ProviderDetails`. El script lee `/aru/google/client_secret` de SSM y llama a `aws cognito-idp update-identity-provider` para configurar el IdP. El secret debe estar en SSM antes de ejecutar el script. El script acepta `stack-name` y `region` como parámetros.
+**Descripción:** CloudFormation no soporta SSM SecureString en `ProviderDetails` de Cognito. Este script lee `/aru/google/client_secret` de SSM Parameter Store y llama a `aws cognito-idp update-identity-provider` para configurar el IdP. El secret debe estar en SSM antes de ejecutar el script. No duplicar en otra tarea.
 
 **Criterios de aceptación:**
-- El script crea o actualiza el Identity Provider de Google en el User Pool.
-- El login con Google real funciona (token incluye `cognito:groups`).
-- Ningún secreto aparece en el repositorio ni en los logs de CloudFormation.
+- El script acepta `stack-name` y `region` como parámetros.
+- Login con Google real produce token JWT con `cognito:groups`.
+- Ningún secreto en el repositorio ni en logs de CloudFormation.
 
-**DoD:** login con Google real funciona en entorno dev.
+**DoD:** Login con Google real funciona en entorno dev.
 
 ---
 
@@ -149,18 +205,19 @@
 | Apoyo | LC (revisión de índices) |
 | Estimación | 4 h |
 | Prioridad | P0 — bloqueante para todo el backend |
-| Dependencias | T0.4 |
+| Dependencias | T0.5 |
 | Archivos | `backend/template.yaml` |
+| Estado | Completada (validación local) — evidencia en `specs/audit.md` §11. Despliegue pendiente en cuenta de pruebas. |
 
-**Descripción:** Definir en SAM las 7 tablas con sus GSI exactos según `design.md` §3. `IdempotencyTable` debe tener TTL habilitado en el atributo `expires_at` (tipo N, epoch seconds). `RespuestasTable` GSI `estado_revision-timestamp-index` con proyección `ALL`; `palabra_id-timestamp-index` con proyección `INCLUDE`.
+**Descripción:** Añadir al template SAM las 7 tablas con sus GSI exactos según `design.md` §3. `IdempotencyTable` debe tener TTL habilitado en `expires_at` (tipo N, epoch seconds). `RespuestasTable` GSI `estado_revision-timestamp-index` con proyección `ALL`; `palabra_id-timestamp-index` con proyección `INCLUDE`.
 
 **Criterios de aceptación:**
 - `sam validate` pasa.
 - Cada tabla tiene exactamente los GSI de `design.md` §3, con PK, SK y proyección correctos.
-- TTL habilitado en `IdempotencyTable` sobre `expires_at`.
-- Todas las tablas en modo `PAY_PER_REQUEST`.
+- TTL habilitado en `IdempotencyTable` sobre `expires_at` (N).
+- Todas las tablas en `PAY_PER_REQUEST`.
 
-**DoD:** tablas desplegadas; LC verifica patrones de acceso.
+**DoD:** Tablas desplegadas; LC verifica patrones de acceso.
 
 ---
 
@@ -172,18 +229,18 @@
 | Apoyo | LC |
 | Estimación | 2 h |
 | Prioridad | P0 |
-| Dependencias | T0.4 |
+| Dependencias | T0.5 |
 | Archivos | `backend/template.yaml` |
+| Estado | Implementada — pendiente de validación end-to-end (despliegue + presigned POST) en cuenta de pruebas. Evidencia en `specs/audit.md` §11. |
 
-**Descripción:** `AudioBucket` con Block Public Access total, SSE-S3, sin versionado. CORS con `AllowedMethods: [POST, GET]`, `AllowedOrigins` parametrizable por entorno. Nombre del bucket incluye `AccountId` para garantizar unicidad global: `aru-audio-${AWS::AccountId}-${Environment}`.
+**Descripción:** `AudioBucket` con Block Public Access total, SSE-S3, sin versionado. Nombre incluye `AccountId` para unicidad global: `aru-audio-${AWS::AccountId}-${Environment}`. CORS con `AllowedMethods: [POST, GET]`, `AllowedOrigins` parametrizable por entorno (`FrontendOrigin`).
 
 **Criterios de aceptación:**
 - Block Public Access: todos los ajustes activados.
 - CORS permite POST y GET desde el origen del frontend.
-- Nombre incluye Account ID.
 - Intentar subir sin presigned URL → 403.
 
-**DoD:** una presigned POST generada por la Lambda funciona desde el navegador sin errores CORS.
+**DoD:** Una presigned POST generada por la Lambda funciona desde el navegador sin errores CORS.
 
 ---
 
@@ -208,7 +265,7 @@
 ### T1.5 — Roles IAM de mínimo privilegio
 | Campo | Valor |
 |-------|-------|
-| Requisito | NF5 |
+| Requisito | NF5, PV2 |
 | Responsable | SC |
 | Apoyo | LC (revisión de permisos DynamoDB) |
 | Estimación | 4 h |
@@ -216,14 +273,13 @@
 | Dependencias | T1.2, T1.3 |
 | Archivos | `backend/template.yaml` |
 
-**Descripción:** Definir políticas IAM individuales para cada una de las 10 Lambdas según `design.md` §8.3. `MeFunction` necesita `cognito-idp:AdminAddUserToGroup`. `ResponsesFunction` necesita `s3:GetObject` en `audios/*` para `HeadObject`. `UploadUrlFunction` necesita `s3:PutObject` en `audios/*` para firmar la presigned POST. Ningún rol tiene `dynamodb:*` ni `s3:*` globales.
+**Descripción:** Políticas IAM individuales para cada una de las 10 Lambdas según `design.md` §8.3. `MeFunction` necesita `cognito-idp:AdminAddUserToGroup`. `ResponsesFunction` necesita `s3:GetObject` en `audios/*` para HeadObject. `UploadUrlFunction` necesita `s3:PutObject` en `audios/*` para firmar la presigned POST. Ningún rol tiene `dynamodb:*` ni `s3:*` globales.
 
 **Criterios de aceptación:**
-- `sam validate` pasa.
 - Ningún rol tiene wildcards de acción o recurso.
-- Revisión cruzada: LC revisa los permisos de las Lambdas que él implementará.
+- La lista de Lambdas con acceso a `UsuariosTable` coincide exactamente con `design.md` §8.3 y PV2.
 
-**DoD:** revisión cruzada documentada en `specs/audit.md`.
+**DoD:** Revisión cruzada documentada en `specs/audit.md`.
 
 ---
 
@@ -235,14 +291,15 @@
 | Apoyo | LC |
 | Estimación | 2 h |
 | Prioridad | P0 |
-| Dependencias | T0.4 |
+| Dependencias | T0.5 |
 | Archivos | `backend/template.yaml` |
 
-**Descripción:** `ExportQueue` con `VisibilityTimeout: 360 s` (> timeout de ExportFunction de 300 s), retención 24 h. `ExportDLQ` con `maxReceiveCount: 3`. Output `ExportQueueUrl`.
+**Descripción:** `ExportQueue` con `VisibilityTimeout: 1800` (30 minutos — mayor que el timeout de ExportFunction de 300 s, con margen para reintentos y latencia variable de SQS), retención 24 h. `ExportDLQ` con `maxReceiveCount: 3`. Output `ExportQueueUrl`. El Event Source Mapping que conecta esta cola con `ExportFunction` se define en T6.2, cuando la función exista, para evitar dependencias circulares.
 
 **Criterios de aceptación:**
 - `sam validate` pasa.
-- `ExportFunction` está configurada con el evento SQS correspondiente.
+- `VisibilityTimeout = 1800 s` (30 min > timeout de ExportFunction de 300 s).
+- `ExportFunction` está configurada con el evento SQS.
 
 ---
 
@@ -253,18 +310,18 @@
 | Responsable | SC |
 | Estimación | 2 h |
 | Prioridad | P0 |
-| Dependencias | T0.4 |
+| Dependencias | T0.5 |
 | Archivos | `backend/template.yaml` o script de setup |
 
 **Criterios de aceptación:**
 - Budgets: alertas a USD 15 y USD 19 al email del equipo.
-- CloudWatch: una alarm por función Lambda (tasa de errores > 5% en 5 min). Alarm separada para `ExportFunction` (duración > 240 s). `API-5XXError` como métrica independiente.
-- Retención de logs: 7 días en todos los log groups.
-- `BatchCleanupRule` EventBridge `rate(1 hour)` → `BatchCleanupFunction`.
+- CloudWatch: una alarm por función Lambda (tasa de errores > 5 % en 5 min). Alarm separada para `ExportFunction` (duración > 240 s). `API-5XXError` como métrica independiente de API Gateway.
+- Retención de logs: 7 días.
+- `BatchCleanupRule` EventBridge `rate(1 hour)` definida en esta tarea. La regla apunta a `BatchCleanupFunction` (definida en T3.2). Para evitar dependencia circular, la regla se define con `!GetAtt BatchCleanupFunction.Arn` y SAM resuelve la referencia en el mismo template. T3.2 debe estar en el mismo template para que la referencia funcione — no en un stack separado.
 
 ---
 
-### T1.8 — Script `load-env.sh` y script `configure-google-idp.sh`
+### T1.8 — Script `load-env.sh`
 | Campo | Valor |
 |-------|-------|
 | Requisito | DP-12 |
@@ -273,11 +330,13 @@
 | Estimación | 1 h |
 | Prioridad | P0 |
 | Dependencias | T1.1a, T1.4 |
-| Archivos | `scripts/load-env.sh`, `scripts/configure-google-idp.sh`, `README.md` |
+| Archivos | `scripts/load-env.sh`, `README.md` |
+
+**Descripción:** Script bash que lee los outputs del stack SAM y genera `plataforma_Amta/frontend/.env.local` (ruta canónica actual; actualizar si T0.1 cambia la ubicación) con las cuatro variables requeridas. No duplicar con T1.1b.
 
 **Criterios de aceptación:**
-- `load-env.sh <stack-name>` genera `frontend/.env.local` con los 4 outputs requeridos.
-- Ambos scripts documentados en `README.md`.
+- `load-env.sh <stack-name>` genera `plataforma_Amta/frontend/.env.local` (ruta canónica actual del repositorio) con `VITE_API_BASE_URL`, `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_USER_POOL_CLIENT_ID`, `VITE_COGNITO_HOSTED_UI_DOMAIN`.
+- Si T0.1 cambia la ruta del frontend, actualizar el script.
 - `.env.local` está en `.gitignore`.
 
 ---
@@ -291,17 +350,17 @@
 | Responsable | LC |
 | Estimación | 4 h |
 | Prioridad | P0 — bloqueante para todo el backend |
-| Dependencias | T0.3 |
+| Dependencias | T0.5 |
 | Archivos | `backend/src/`, `backend/jest.config.ts`, `backend/src/tsconfig.json` |
+| Estado | Completada — evidencia en `specs/audit.md` §11. Implementada en `jest.config.js` (no `.ts`) para no depender de `ts-node`. |
 
-**Descripción:** Crear la estructura de carpetas del backend y los archivos `lib/`: `types.ts` (interfaces de las 7 tablas), `dynamo.ts` (Document Client), `s3.ts` (presigned POST + GET + HeadObject), `auth.ts` (`requireGroup`, `requireActiveAccount`), `validation.ts` (wrapper zod), `idempotency.ts` (PutItem condicional atómico), `verification.ts` (`evaluarVerificacion`), `errors.ts` (clases de error y `toHttpResponse`). Configurar `jest.config.ts` y `tsconfig.json`.
+**Descripción:** Estructura de carpetas según `design.md` §7.1. Archivos `lib/`: `types.ts` (interfaces de las 7 tablas con todos los campos de `design.md` §3), `dynamo.ts`, `s3.ts` (presigned POST + GET + HeadObject), `auth.ts` (`requireGroup`, `requireActiveAccount`), `validation.ts` (wrapper zod), `idempotency.ts` (PutItem condicional atómico con `request_hash`), `verification.ts` (`evaluarVerificacion`), `errors.ts`. Configurar `jest.config.ts` y `tsconfig.json`.
 
 **Criterios de aceptación:**
 - `tsc --noEmit` pasa sin errores.
 - Tests unitarios de `auth.ts` y `errors.ts` pasan.
-- `lib/types.ts` define interfaces para las 7 tablas con todos los campos de `design.md` §3.
-- `idempotency.ts` implementa el `PutItem` condicional con `attribute_not_exists(idempotency_key)` y verifica `request_hash`.
-- `s3.ts` incluye `HeadObject` helper.
+- `idempotency.ts` implementa PutItem condicional con `attribute_not_exists(idempotency_key)` y verifica `request_hash`.
+- `s3.ts` incluye helper de HeadObject.
 
 **DoD:** `npm test` verde; `tsc --noEmit` sin errores.
 
@@ -318,89 +377,82 @@
 | Dependencias | T2.1, T1.2, T1.1a |
 | Archivos | `backend/src/functions/me/`, `backend/template.yaml` |
 
-**Descripción:** `GET /me` crea el usuario si no existe (busca por GSI `cognito_sub-index`), genera UUID, llama a `AdminAddUserToGroup("Collaborators")`, fuerza la renovación del token (instrucción al frontend via la respuesta). La respuesta incluye `estado_cuenta`. `POST /consent` es idempotente por versión. `GET /me` nunca retorna `email`, `nombre`, `cognito_sub`.
+**Descripción:** `GET /me` crea el usuario si no existe (busca por GSI `cognito_sub-index`), genera UUID, llama a `AdminAddUserToGroup("Collaborators")`. La respuesta incluye `estado_cuenta`. Nunca retorna `email`, `nombre`, `cognito_sub`. `POST /consent` idempotente por versión.
 
 **Criterios de aceptación:**
-- Primer login: usuario creado con `estado_verificacion: "nuevo"`, `estado_cuenta: "activo"`, `active_batch_id: null`.
-- Dos llamadas a `POST /consent` con misma versión → 200 la segunda (no duplica).
+- Primer login: usuario con `estado_verificacion: "nuevo"`, `estado_cuenta: "activo"`, `active_batch_id: null`.
+- Dos llamadas a `POST /consent` con misma versión → 200 la segunda.
 - `GET /me` nunca expone datos personales.
 
-**Pruebas:** test con DynamoDB local: nuevo usuario → `GET /me` → `POST /consent` → `GET /me` retorna `consentimiento_aceptado: true`.
-
-**DoD:** tests de integración pasan; función en `template.yaml` con permisos IAM correctos.
+**DoD:** Tests de integración pasan; función en `template.yaml` con permisos IAM correctos.
 
 ---
 
 ### T2.3 — Lambda `upload-url` (POST /audio-upload-url)
 | Campo | Valor |
 |-------|-------|
-| Requisito | F4.2, NF2, design.md §4.3 |
+| Requisito | F4.2, NF2 |
 | Responsable | LC |
 | Apoyo | SC (bucket S3) |
 | Estimación | 3 h |
 | Prioridad | P0 |
 | Dependencias | T2.1, T1.3 |
 | Archivos | `backend/src/functions/upload-url/` |
+| Estado | Completada — evidencia en `specs/audit.md` §11. Función en `template.yaml`; la ruta HTTP se cablea en T1.4. |
 
-**Descripción:** Validar todos los parámetros: `respuesta_id` (UUID v4), `lote_id` pertenece al usuario y está activo, `palabra_id` está en la posición `indice_actual` del lote, `content_type` válido, `estado_cuenta = "activo"`. El `speaker_uuid` se extrae del token, nunca del body. Generar presigned POST con `content-length-range: [1, 10485760]` y `Content-Type` fijo. La extensión de la clave S3 se calcula del `content_type`.
+**Descripción:** Validar todos los parámetros: `respuesta_id` (UUID v4), `lote_id` pertenece al usuario y está activo, `palabra_id` está en la posición `indice_actual`, `content_type` válido, `estado_cuenta = "activo"`. El `speaker_uuid` se extrae del token, nunca del body. Generar presigned POST con `content-length-range: [1, 10485760]`. La extensión de la clave S3 se calcula del `content_type`.
 
 **Criterios de aceptación:**
 - `content_type` inválido → 400.
-- Un usuario no puede generar una URL para un `respuesta_id` de otro usuario.
+- Un usuario no puede generar URL para `respuesta_id` de otro usuario.
 - TTL = 900 s.
-- Las condiciones de la presigned POST incluyen `content-length-range` máx 10 MB.
+- Condición `content-length-range` en la presigned POST.
 
-**Pruebas:** test que verifica las condiciones de la presigned POST; test de rechazo por `content_type` inválido; test de acceso no autorizado.
-
-**DoD:** tests pasan; función en `template.yaml`.
+**DoD:** Tests pasan; función en `template.yaml`.
 
 ---
 
 ### T2.4 — Lambda `lexicon` (GET, POST individual, POST import, PUT estado)
 | Campo | Valor |
 |-------|-------|
-| Requisito | F5.1–F5.4, design.md §4.4 |
+| Requisito | F5.1–F5.4 |
 | Responsable | LC |
 | Estimación | 5 h |
 | Prioridad | P0 |
 | Dependencias | T2.1, T1.2 |
 | Archivos | `backend/src/functions/lexicon/` |
 
-**Descripción:** `GET /admin/lexicon` con paginación por GSI. `POST /admin/lexicon` individual. `POST /admin/lexicon/import`: parsear CSV o Excel, validar cada fila independientemente, importar en bloques de 25 con `BatchWriteItem`, reintentar `UnprocessedItems` máximo 3 veces. `PUT /admin/lexicon/{palabra_id}` para cambiar estado (ej. `"rechazada"`).
+**Descripción:** `GET /admin/lexicon` con paginación por GSI. `POST /admin/lexicon` individual. `POST /admin/lexicon/import`: parsear CSV o Excel, validar cada fila independientemente, importar en bloques de 25 con `BatchWriteItem`, reintentar `UnprocessedItems` máximo 3 veces. `PUT /admin/lexicon/{palabra_id}` para cambiar estado (ej. `"rechazada"`). Timeout 30 s.
 
 **Criterios de aceptación:**
 - Una fila CSV inválida no bloquea las demás.
 - El resumen incluye fila, campo y motivo de cada rechazo.
-- `BatchWriteItem` maneja `UnprocessedItems` con reintentos.
 - `GET` retorna solo elementos del estado solicitado.
 
-**Pruebas:** CSV con 3 válidas + 1 tipo inválido + 1 texto vacío → 3 importadas, 2 errores con detalle.
+**Pruebas:** CSV con 3 válidas + 1 tipo inválido + 1 texto vacío → 3 importadas, 2 errores.
 
-**DoD:** tests pasan; función en `template.yaml` con timeout = 30 s.
+**DoD:** Tests pasan; función en `template.yaml` con timeout = 30 s.
 
 ---
 
 ### T2.5 — Lambda `users` (GET /admin/users, PUT /admin/users/:id)
 | Campo | Valor |
 |-------|-------|
-| Requisito | F1.7, F10.3–F10.5 |
+| Requisito | F1.7, F10.5 |
 | Responsable | LC |
 | Estimación | 3 h |
 | Prioridad | P0 |
 | Dependencias | T2.1, T1.2 |
 | Archivos | `backend/src/functions/users/` |
 
-**Descripción:** `GET /admin/users` usa GSI `estado_verificacion-index` si se filtra, Scan con paginación si no. Respuesta **nunca** incluye `email`, `nombre`, `cognito_sub`. `PUT` acepta `{ "estado_verificacion": "nuevo" | "verificado" }` o `{ "estado_cuenta": "activo" | "suspendido" }` — independientes. Suspender conserva `estado_verificacion`. Revertir verificación resetea `primeras_revisiones_completadas` y `primeras_aprobadas` a 0.
+**Descripción:** `GET /admin/users` usa GSI `estado_verificacion-index` si filtra, Scan con paginación si no. Respuesta **nunca** incluye `email`, `nombre`, `cognito_sub`. `PUT` acepta `{ "estado_verificacion": "nuevo" | "verificado" }` o `{ "estado_cuenta": "activo" | "suspendido" }` — independientes. Revertir verificación resetea `primeras_revisiones_completadas` y `primeras_aprobadas` a 0.
 
 **Criterios de aceptación:**
 - Reviewer → 403 en ambas rutas.
 - Respuesta de `GET` no contiene datos personales.
-- `PUT` con `estado_cuenta: "suspendido"` desactiva el colaborador.
-- Revertir verificación resetea los contadores de las primeras 20.
+- Suspender conserva `estado_verificacion`.
 
-**Pruebas:** test 403 para Reviewer; test de ausencia de datos personales.
-
-**DoD:** tests pasan.
+**DoD:** Tests pasan.
 
 ---
 
@@ -409,26 +461,27 @@
 ### T3.1 — Lambda `batches` (POST /batches, GET /batches/current)
 | Campo | Valor |
 |-------|-------|
-| Requisito | F2.1–F2.8 |
+| Requisito | F2.1–F2.8, F9.0 |
 | Responsable | LC |
-| Apoyo | SC (límites DynamoDB) |
+| Apoyo | SC |
 | Estimación | 10 h |
 | Prioridad | P0 — ruta crítica |
 | Dependencias | T2.1, T1.2 |
 | Archivos | `backend/src/functions/batches/` |
+| Estado | Completada (validación local) — evidencia en `specs/audit.md` §11. Pendiente cableado en `template.yaml` (T1.4/T1.5). |
 
-**Descripción:** Implementar la estrategia de creación de lotes con bloqueo atómico por usuario (`active_batch_id`) y dos fases según `design.md` §4.2. Para lotes ≤ 49: una `TransactWriteItems` (máx 100 acciones: 1 Lotes + 1 Usuarios + N Asignaciones + N Lexico = 2+2N ≤ 100 para N≤49). Para lotes > 49: estado `"provisionando"` → bloques de 49 → `"activo"`. Lotes parciales cuando hay menos elementos que los solicitados. Selección MVP: menor cobertura (`aprobadas_texto + aprobadas_audio`) con desempate aleatorio.
+**Descripción:** Creación de lotes con bloqueo atómico por usuario (`active_batch_id`) y estrategia de dos fases según `design.md` §4.2. Lotes ≤ 49: `TransactWriteItems` máx 100 acciones (1 Lote + 1 Usuarios + N Asignaciones + N Lexico = 2+2N ≤ 100 para N≤49). Lotes > 49: estado `"provisionando"` → bloques de 49 → `"activo"`. Lotes parciales cuando hay menos elementos que los solicitados. Reglas de cobertura P0: condición `aprobadas_texto + reservas_activas < N_máx` Y `aprobadas_audio + reservas_activas < N_máx`. Selección MVP: menor cobertura con desempate aleatorio.
 
 **Criterios de aceptación:**
-- Dos peticiones simultáneas del mismo usuario → solo un lote creado (bloqueo por `active_batch_id`).
-- Banco con 15 elementos, lote solicitado de 20 → lote parcial con `total: 15`, `partial: true`.
+- Dos peticiones simultáneas del mismo usuario → solo un lote (bloqueo atómico).
+- Banco con 15 elementos, lote solicitado de 20 → `partial: true`, `total: 15`, `requested_size: 20`.
 - Banco con 0 elementos → 400 `sin_elementos_disponibles`.
 - Lote de 500 funciona sin superar límites de DynamoDB.
-- Si fase 2 de lote > 49 falla a mitad → estado `"fallido"`, `active_batch_id` limpiado.
+- Fallo en fase 2 → estado `"fallido"`; `active_batch_id` se conserva hasta que `batch-cleanup` compense (T3.2).
 
-**Pruebas:** test de concurrencia (dos peticiones paralelas del mismo usuario); test de lote parcial; test de lote > 49 con fallo simulado.
+**Pruebas:** Test de concurrencia (dos peticiones paralelas del mismo usuario); test de lote parcial; test de lote > 49 con fallo simulado.
 
-**DoD:** todos los criterios verificados con tests.
+**DoD:** Todos los criterios verificados con tests.
 
 ---
 
@@ -442,19 +495,22 @@
 | Prioridad | P0 |
 | Dependencias | T2.1, T1.2, T1.7 |
 | Archivos | `backend/src/functions/batch-cleanup/` |
+| Estado | Completada — evidencia en `specs/audit.md` §11. Función en `template.yaml`; la regla EventBridge se define en T1.7. |
 
-**Descripción:** Consulta GSI `estado-ultima_actividad-index` con `estado IN ["activo", "provisionando", "fallido"]`. Filtra por `ultima_actividad < (ahora - 72h)` para activos/provisionando. Para fallidos, cleanup sin restricción de tiempo. Por cada lote: actualizar estado, liberar solo las asignaciones en estado `"asignada"` (condición en `UpdateItem`), decrementar `reservas_activas` con condición `>= 1`, limpiar `active_batch_id` en Usuarios con condición `active_batch_id = lote_id`. Procesar en bloques de 25.
+**Descripción:** Realiza **tres Queries separadas** en el GSI `estado-ultima_actividad-index` — una para `estado = "activo"`, otra para `"provisionando"` y otra para `"fallido"`. DynamoDB `KeyConditionExpression` no soporta `IN` en partition key. Las Queries de "activo" y "provisionando" filtran `ultima_actividad < (ahora - 72h)`. La de "fallido" no tiene restricción de tiempo. Por cada lote: (1) marcar el Lote como `"vencido"` o `"fallido_compensado"` con condición de estado; (2) para cada par `(user_id, palabra_id)` correspondiente a las primeras `palabras_adquiridas` posiciones, ejecutar **`TransactWriteItems` atómico** con dos acciones: cambiar Asignaciones de `"asignada"` a `"liberada"` (condición `estado = "asignada"`) y decrementar `reservas_activas` en Lexico_Base (condición `>= 1`); (3) **solo después de completar todas las compensaciones**: limpiar `active_batch_id` en Usuarios (condición `active_batch_id = lote_id`). Procesar en sub-bloques de 24 pares por transacción.
 
 **Criterios de aceptación:**
 - Lote activo con 73 h de inactividad → estado `"vencido"`.
-- Solo las asignaciones en estado `"asignada"` se liberan (no las ya respondidas/saltadas).
+- Solo las asignaciones en estado `"asignada"` se liberan; las `"respondida"` y `"saltada"` no se tocan.
 - `reservas_activas` no llega a valores negativos.
-- Ejecutar la Lambda dos veces sobre el mismo lote → segunda vez no produce cambios incorrectos (idempotente).
+- Idempotente: ejecutar dos veces sobre el mismo lote no produce cambios incorrectos ni decrementos dobles.
+- El cambio de estado en Asignaciones y el decremento en Lexico_Base ocurren atómicamente (misma `TransactWriteItems`).
+- `active_batch_id` del usuario se limpia **solo** después de compensar todas las reservas del lote.
 - Lotes `"fallido"` → `"fallido_compensado"`.
 
-**Pruebas:** test con lote de 72:30 h (no limpia) y lote de 73 h (limpia); test de idempotencia.
+**Pruebas:** Test con lote de 72:30 h (no limpia) y 73 h (limpia); test de idempotencia; test de que un lote fallido a mitad de compensación no deja `active_batch_id = null` prematuramente.
 
-**DoD:** tests pasan; invocable manualmente con `sam local invoke`.
+**DoD:** Tests pasan; invocable con `sam local invoke`.
 
 ---
 
@@ -467,22 +523,24 @@
 | Prioridad | P0 — ruta más crítica |
 | Dependencias | T2.1, T2.3, T3.1 |
 | Archivos | `backend/src/functions/responses/` |
+| Estado | Completada (validación local) — evidencia en `specs/audit.md` §11. Pendiente cableado en `template.yaml` (T1.4/T1.5) y flujo real con T2.3. |
 
-**Descripción:** Implementar el flujo completo de guardado según `design.md` §4.3. Pasos críticos: idempotencia atómica (PutItem condicional en Idempotency + verificación de `request_hash`), `HeadObject` para validar audio (DP-7 resuelto), desnormalización de campos, liberación de reserva individual en la misma transacción (Asignaciones + Lexico_Base), aprobación automática para verificados (DP-8 pendiente de confirmación, pero el código debe estar estructurado para activarlo con una variable de entorno).
+**Descripción:** La operación central es una única `TransactWriteItems` atómica que incluye: registro de idempotencia (`PutItem` condicional con `attribute_not_exists`), creación de la respuesta, cambio de estado en `Asignaciones`, decremento de `reservas_activas` en `Lexico_Base`, avance de `indice_actual` en `Lotes`, y actualización de `total_aportes` en `Usuarios`. La verificación previa de idempotencia (lectura + hash) se hace antes de la transacción como optimización, pero la condición `attribute_not_exists` dentro de la transacción es la garantía real de atomicidad. Si la transacción falla en la condición de idempotencia → retornar respuesta original. Si falla en otra acción → retornar 500 y permitir reintento (la clave no quedó registrada). `HeadObject` antes de la transacción (DP-7). Los campos `orden_colaborador` y `ciclo_verificacion` se calculan y guardan al crear la respuesta. DP-8 deshabilitado por defecto (`ENABLE_AUTO_APPROVE=false`).
 
 **Criterios de aceptación:**
-- Dos peticiones simultáneas con mismo `Idempotency-Key` → solo una crea la respuesta.
-- Misma clave con body diferente → 409.
-- `HeadObject` falla (audio no existe) → 400.
+- Dos peticiones simultáneas con mismo `Idempotency-Key` → solo una crea la respuesta; la segunda retorna el `respuesta_id` original.
+- Misma clave con body diferente (`request_hash` diferente) → 409.
+- Si la transacción falla en una acción que no sea idempotencia, la clave no queda registrada y el cliente puede reintentar con la misma clave.
+- HeadObject falla (audio no existe) → 400.
 - Audio con clave que no comienza por `audios/{speaker_uuid}/` → 400.
 - Colaborador suspendido → 403.
-- `saltada = true` con `audio_key` presente → 400.
-- La reserva del elemento se libera en la misma operación que guarda la tarjeta.
-- Al completar el lote, `active_batch_id` se limpia en Usuarios.
+- La reserva del elemento se libera en la misma `TransactWriteItems` que guarda la tarjeta.
+- `orden_colaborador` y `ciclo_verificacion` correctos en cada respuesta guardada.
+- DP-8 deshabilitado por defecto: todas las respuestas van a `"pendiente"` sin importar `estado_verificacion`.
 
-**Pruebas:** test de idempotencia simultánea; test de `HeadObject` fallido; test de completación de lote.
+**Pruebas:** Test de idempotencia simultánea; test de HeadObject fallido; test de completación de lote.
 
-**DoD:** todos los criterios verificados con tests.
+**DoD:** Todos los criterios verificados.
 
 ---
 
@@ -497,42 +555,39 @@
 | Dependencias | T0.1, T1.1a, T1.4, T1.8 |
 | Archivos | `frontend/src/main.tsx`, `frontend/src/routes/`, `frontend/src/features/auth/`, `frontend/src/services/api.ts`, `frontend/src/hooks/useAuth.ts` |
 
-**Descripción:** Configurar `@aws-amplify/auth` v6 con las variables de entorno del stack SAM. Implementar `LoginPage` (pantalla 01), `ConsentPage` (pantalla 02), `PrivacyPage` (pantalla 06). Implementar `ProtectedRoute`. Implementar `api.ts` con token JWT y retry ante 5xx. Implementar `useAuth.ts`. Al volver del login, forzar renovación del token para incluir el grupo (`bypassCache: true`).
+**Descripción:** Configurar `@aws-amplify/auth` v6. Implementar `LoginPage` (01), `ConsentPage` (02), `PrivacyPage` (06). Implementar `ProtectedRoute`. `api.ts` con token JWT y retry ante 5xx (3 intentos, backoff 1–2–4 s). `useAuth.ts`. Al volver del login, forzar renovación del token con `fetchAuthSession({ forceRefresh: true })` (API de `@aws-amplify/auth` v6 — **no** `Auth.currentAuthenticatedUser()`, que es API de Amplify v5) para incluir el grupo `Collaborators` recién asignado en los claims del JWT.
 
 **Criterios de aceptación:**
-- Flujo login → consentimiento → selección de lote funciona end-to-end desde el navegador.
+- Flujo login → consentimiento → selección de lote funciona end-to-end.
 - Sin consentimiento, `/batch` redirige a `/consent`.
 - Collaborator en `/admin/*` → 403 en pantalla.
-- `signOut()` invalida la sesión local y redirige al Hosted UI.
 
-**Pruebas:** test unitario de `ProtectedRoute` con grupo incorrecto; test de `api.ts` con retry simulado.
+**Pruebas:** Test de `ProtectedRoute` con grupo incorrecto; test de `api.ts` con retry simulado.
 
-**DoD:** flujo probado en Chrome para Android y Safari para iOS.
+**DoD:** Flujo probado en Chrome para Android y Safari para iOS.
 
 ---
 
 ### T3.5 — Frontend: pantallas 03–05 y lógica de lote
 | Campo | Valor |
 |-------|-------|
-| Requisito | F2.1–F2.3, F3.1–F3.7, F4.1–F4.7 |
+| Requisito | F2.1–F2.8, F3.1–F3.7, F4.1–F4.7 |
 | Responsable | JB |
-| Apoyo | LC (contratos de lotes y respuestas) |
+| Apoyo | LC |
 | Estimación | 10 h |
 | Prioridad | P0 — ruta crítica |
 | Dependencias | T3.4, T3.1, T3.3 |
 | Archivos | `frontend/src/features/batch/`, `frontend/src/features/card/`, `frontend/src/services/idempotency.ts`, `frontend/src/utils/aymara.ts` |
 
-**Descripción:** `BatchSelectPage` (03) con lotes parciales (mostrar advertencia si `partial: true`). `CardPage` (04) con `CharacterPicker`, `VariantsSection`, `CommentField`, botón Saltar. `BatchEndPage` (05). `idempotency.ts` usando `localStorage` para claves, `respuesta_id` y borradores de texto.
+**Descripción:** `BatchSelectPage` (03) con aviso si `partial: true`. `CardPage` (04) con `CharacterPicker`, `VariantsSection`, `CommentField`, botón Saltar. `BatchEndPage` (05). `idempotency.ts` usando `localStorage` para claves, `respuesta_id` y borradores de texto. IndexedDB para Blob de audio si está disponible en el navegador.
 
 **Criterios de aceptación:**
 - Si hay lote parcial, el frontend informa cuántos elementos se asignaron.
 - «Guardar y siguiente» deshabilitado sin traducción o audio.
-- Si `POST /responses` falla, se reutiliza el mismo `Idempotency-Key` y el `respuesta_id`.
-- Al cerrar el navegador en la tarjeta 7 de 20 y volver, se muestra la tarjeta 7 con el borrador guardado.
+- Al cerrar el navegador en la tarjeta 7 de 20 y volver, se muestra la tarjeta 7 con el borrador.
 - `CharacterPicker` inserta en la posición del cursor.
-- `sessionStorage` → `localStorage` para persistencia de claves.
 
-**DoD:** prueba manual end-to-end en móvil (Android Chrome + iOS Safari).
+**DoD:** Prueba manual end-to-end en móvil (Android Chrome + iOS Safari).
 
 ---
 
@@ -541,23 +596,22 @@
 |-------|-------|
 | Requisito | F3.3, F4.2, NF2 |
 | Responsable | JB |
-| Apoyo | LC (contrato de POST /audio-upload-url) |
+| Apoyo | LC |
 | Estimación | 7 h |
 | Prioridad | P0 — ruta crítica |
 | Dependencias | T3.4, T2.3 |
 | Archivos | `frontend/src/features/recorder/`, `frontend/src/services/s3.ts` |
 
-**Descripción:** `AudioRecorder` detecta codec disponible. Estados: `idle → recording → stopped → playing`. Alerta a 25 s, detención automática a 30 s. Mide duración por diferencia de tiempo. Emite `onRecordingReady({ blob, durationSeg, contentType })`. `s3.ts` construye `FormData` con los `fields` de la presigned POST y sube directamente a S3.
+**Descripción:** `AudioRecorder` detecta codec disponible. Estados: `idle → recording → stopped → playing`. Alerta a 25 s, detención automática a 30 s. Mide duración por diferencia de tiempo. Emite `onRecordingReady({ blob, durationSeg, contentType })`. `s3.ts` construye `FormData` con los `fields` de la presigned POST y sube directamente a S3. El Blob se conserva en memoria del componente hasta recibir 201; se persiste en IndexedDB si está disponible antes de la subida.
 
 **Criterios de aceptación:**
-- En Chrome: audio WebM/Opus. En Safari: audio MP4/AAC.
+- Chrome: audio WebM/Opus. Safari: MP4/AAC.
 - Archivo > 10 MB: S3 retorna 400; el frontend muestra error claro.
-- Si la subida falla, el Blob se conserva en memoria para reintentar.
-- El audio no se envía hasta que el colaborador pulsa «Guardar y siguiente».
+- Si la subida falla, el Blob se conserva para reintentar.
 
-**Pruebas:** test que verifica el `FormData` con los `fields` correctos; test de los estados de la máquina de estados.
+**Pruebas:** Test del `FormData` con `fields` correctos; test de los estados de la máquina.
 
-**DoD:** grabación probada en dispositivo real Android e iOS.
+**DoD:** Grabación probada en dispositivo real Android e iOS.
 
 ---
 
@@ -577,7 +631,7 @@
 - Controles de audio con `aria-label` descriptivos.
 - Contraste nivel AA verificado con axe o Chrome DevTools.
 
-**DoD:** reporte de axe sin errores críticos; prueba visual documentada.
+**DoD:** Reporte de axe sin errores críticos; prueba visual documentada.
 
 ---
 
@@ -586,27 +640,28 @@
 ### T4.1 — Lambda `reviews` (GET /review/next, POST /reviews/{id}/reserve, POST /reviews, GET /reviews)
 | Campo | Valor |
 |-------|-------|
-| Requisito | F6.1–F6.9, F8, F10.1–F10.4 |
+| Requisito | F6.1–F6.9, F8, F10.1–F10.6 |
 | Responsable | LC |
 | Estimación | 10 h |
 | Prioridad | P0 |
 | Dependencias | T2.1, T3.3 |
 | Archivos | `backend/src/functions/reviews/`, `backend/src/lib/verification.ts` |
 
-**Descripción:** `GET /review/next` con `UpdateItem` condicional que incluye `estado_revision = "pendiente"` en la condición (evita reservar una muestra ya revisada). Reintentos hasta 3 veces. `POST /reviews/{id}/reserve` para re-revisión. `POST /reviews` con actualización de contadores según transición de estado (sección 4.5 del diseño). `evaluarVerificacion` usando `primeras_revisiones_completadas` y `primeras_aprobadas`. `GET /reviews` con paginación y filtros.
+**Descripción:** `GET /review/next` con `UpdateItem` condicional que incluye `estado_revision = "pendiente"` en la condición (evita reservar muestra ya revisada desde que fue leída del GSI). Reintentos hasta 3 veces. `POST /reviews/{id}/reserve` para re-revisión (sin restricción de `estado_revision` previo). `POST /reviews` con actualización de contadores según transición de estado, y actualización de contadores de verificación (`primeras_revisiones_completadas`, `primeras_aprobadas`) usando `orden_colaborador`, `ciclo_verificacion` y `contada_en_verificacion` para garantizar que cada respuesta se contabilice una sola vez en el ciclo correcto. `evaluarVerificacion` evalúa cuando `primeras_revisiones_completadas == 20`. `GET /reviews` con paginación, filtros, y `busqueda_frase` como FilterExpression sobre `texto_es` (campo desnormalizado en `Revisiones`, GSI `revisor_id-fecha-index` proyección ALL).
 
 **Criterios de aceptación:**
 - Dos revisores en paralelo reciben muestras diferentes.
 - `POST /reviews` rechazado sin motivo ni comentario → 400.
 - Transición aprobada → rechazada decrementa los contadores de aprobadas.
-- Transición rechazada → aprobada incrementa los contadores.
-- Después de 20 revisiones con ≥ 18 aprobadas: `estado_verificacion = "verificado"`.
-- Revisor B no puede aprobar/rechazar una muestra reservada por revisor A.
-- `POST /reviews/{id}/reserve` funciona para muestras ya aprobadas o rechazadas.
+- Re-revisión de la misma muestra no incrementa `primeras_revisiones_completadas` ni `primeras_aprobadas` una segunda vez.
+- Después de 20 revisiones (del ciclo actual) con ≥ 18 aprobadas: `estado_verificacion = "verificado"`.
+- Re-revisión de muestra ya aprobada funciona (vía `POST /reviews/{id}/reserve`).
+- `GET /reviews?busqueda_frase=agua` retorna revisiones de muestras que contienen «agua» (con advertencia de rendimiento documentada).
+- `texto_es` está desnormalizado en `Revisiones` al crear el registro.
 
-**Pruebas:** test de concurrencia de revisores; test de cada transición de contadores; test de evaluación de verificación.
+**Pruebas:** Test de concurrencia de revisores; test de cada transición de contadores; test de evaluación de verificación; test de búsqueda por frase.
 
-**DoD:** todos los criterios verificados con tests.
+**DoD:** Todos los criterios verificados con tests.
 
 ---
 
@@ -615,7 +670,7 @@
 |-------|-------|
 | Requisito | F6.1–F6.9 |
 | Responsable | JB |
-| Apoyo | LC (contratos reviews) |
+| Apoyo | LC |
 | Estimación | 6 h |
 | Prioridad | P0 |
 | Dependencias | T3.4, T4.1 |
@@ -624,31 +679,33 @@
 **Criterios de aceptación:**
 - Botón Rechazar deshabilitado sin motivo y comentario.
 - Espacio reproduce el audio.
-- Speaker_UUID visible, pero no nombre ni email.
+- Speaker_UUID visible, no nombre ni email.
 - «Sin muestras pendientes» cuando recibe 204.
 - Botones ≥ 48 px en móvil.
 
-**DoD:** probado en Chrome escritorio y Android.
+**DoD:** Probado en Chrome escritorio y Android.
 
 ---
 
 ### T4.3 — Frontend: pantalla de historial de revisiones (pantalla 12)
 | Campo | Valor |
 |-------|-------|
-| Requisito | F8.1–F8.4 |
+| Requisito | F8.1–F8.5 |
 | Responsable | JB |
-| Apoyo | LC (contrato GET /reviews) |
+| Apoyo | LC |
 | Estimación | 5 h |
 | Prioridad | P1 |
 | Dependencias | T3.4, T4.1 |
 | Archivos | `frontend/src/features/admin/history/` |
 
+**Descripción:** Tabla paginada con filtros. Campo de búsqueda por texto de frase (con aviso de rendimiento). Panel de detalle con línea de tiempo. Resumen por revisor. Exportar CSV del historial filtrado.
+
 **Criterios de aceptación:**
 - Filtrar por revisor y decisión retorna filas correctas.
 - Línea de tiempo muestra decisiones en orden cronológico.
-- Exportar CSV del historial filtrado funciona.
+- El campo de búsqueda muestra aviso de que puede ser lento para datasets grandes.
 
-**DoD:** prueba manual con datos reales.
+**DoD:** Prueba manual con datos reales.
 
 ---
 
@@ -668,14 +725,14 @@
 **Criterios de aceptación:**
 - Resumen de importación muestra motivo por fila rechazada.
 - Tabla diferencia visualmente estados pendiente, asignada, completada, rechazada.
-- Paginación con `next_token` funciona.
+- Paginación con `next_token`.
 
 ---
 
 ### T5.2 — Frontend: gestión de colaboradores (pantalla 10)
 | Campo | Valor |
 |-------|-------|
-| Requisito | F10.3–F10.5 |
+| Requisito | F10.5, F10.6 |
 | Responsable | JB |
 | Apoyo | LC |
 | Estimación | 3 h |
@@ -686,29 +743,33 @@
 **Criterios de aceptación:**
 - Ninguna fila muestra nombre, email o cognito_sub.
 - Dos acciones separadas: cambiar verificación / cambiar estado de cuenta.
-- Suspender no modifica estado de verificación (visible en la UI).
+- Suspender no modifica estado de verificación.
 
 ---
 
-## Fase 6 — Dashboard y exportación (LC + JB)
+## Fase 6 — Dashboard y exportación
 
 ### T6.1 — Lambda `metrics` (GET /admin/metrics)
 | Campo | Valor |
 |-------|-------|
-| Requisito | F11.1–F11.3 |
+| Requisito | F11.1–F11.4 |
 | Responsable | LC |
 | Estimación | 4 h |
 | Prioridad | P1 |
 | Dependencias | T2.1, T3.3 |
 | Archivos | `backend/src/functions/metrics/` |
 
-**Descripción:** `Query` en GSI `estado_revision-timestamp-index` de Respuestas. Paginar todos los resultados para agregar. Los desgloses por variante, categoría y tipo no requieren join (campos desnormalizados). Colaboradores activos hoy: extraer `speaker_uuid` distintos con `timestamp >= inicio_de_hoy`. No hace Scan en ninguna tabla.
+**Descripción:** Consulta el GSI `estado_revision-timestamp-index` de Respuestas paginando todos los resultados. Los desgloses por variante, categoría y tipo no requieren join (campos desnormalizados). **Colaboradores activos (últimas 24 h):** el GSI tiene `estado_revision` como PK, por lo que no es posible una consulta global por `timestamp`. Se ejecutan **tres Queries separadas** (una por `estado_revision`: `"pendiente"`, `"aprobada"`, `"rechazada"`), cada una con `timestamp >= (ahora - 24h)`. Se acumulan los `speaker_uuid` distintos de las tres. Ventana deslizante real, no inicio del día UTC. Las respuestas saltadas no tienen `estado_revision` y no se incluyen — correcto porque no son aportes. **Muestras pendientes de revisión:** Query con `estado_revision = "pendiente"` para contar total.
 
 **Criterios de aceptación:**
-- Totales coinciden con un conteo directo en DynamoDB.
+- Totales de aprobadas y pendientes coinciden con un conteo directo en DynamoDB.
 - La función no hace Scan completo de ninguna tabla.
+- «Colaboradores activos» refleja ventana deslizante de 24 h calculada en el momento de la solicitud (tres Queries separadas por estado).
+- «Muestras pendientes de revisión» aparece como métrica explícita en la respuesta.
 
-**Pruebas:** test con datos conocidos en DynamoDB local.
+**Pruebas:** Test con datos conocidos en DynamoDB local; test que verifica que `colaboradores_activos_hoy` usa tres Queries y no una Query con `IN`.
+
+**DoD:** Tests pasan.
 
 ---
 
@@ -723,36 +784,62 @@
 | Dependencias | T2.1, T3.3, T1.6 |
 | Archivos | `backend/src/functions/export/` |
 
-**Descripción:** `POST /admin/export` crea job, escribe estado en S3, envía a SQS → retorna 202. `GET /admin/export/{job_id}` lee el archivo de estado de S3. El evento SQS dispara el procesamiento: paginar `Respuestas` por GSI, escribir a S3 con multipart upload, actualizar estado, retornar presigned GET URL de 1 hora al completar. Nunca carga todo el dataset en memoria. TTL 300 s.
+**Descripción:** `POST /admin/export` crea job, escribe estado en S3 (`exports/jobs/{job_id}.json`), envía a SQS → retorna 202. `GET /admin/export/{job_id}` lee el estado del archivo S3 y, si el job está completado, **genera una nueva presigned GET URL en el momento de la consulta** (no almacena la URL en el job state; almacena solo el `s3_key`). El procesamiento es **reanudable**: procesa hasta 10.000 registros por invocación, guarda checkpoint (`last_evaluated_key`, `upload_id`, `parts`) en el job state, y si quedan registros encola un mensaje de continuación. Garantiza idempotencia por `job_id`. TTL de Lambda: 300 s. SQS `VisibilityTimeout`: 1800 s. El Event Source Mapping de SQS → ExportFunction se define en esta tarea (no en T1.6).
 
 **Criterios de aceptación:**
 - Archivo exportado no contiene `email`, `nombre`, `cognito_sub`.
 - `solo_aprobadas = true` retorna solo registros aprobados.
 - En tres filas aleatorias, texto_es, traduccion_aymara y audio_key coinciden con DynamoDB.
-- Para 100.000 registros, la Lambda no falla por timeout ni por memoria.
-- Si el procesamiento falla, el mensaje va a la DLQ.
+- Para 100.000 registros, el procesamiento se reanuda correctamente si la Lambda expira (checkpoint guardado).
+- Dos invocaciones con el mismo `job_id` no duplican partes del archivo.
+- Si falla, el mensaje va a la DLQ.
+- `GET /admin/export/{job_id}` genera una nueva presigned URL en cada llamada cuando el estado es `"completado"`. La URL anterior puede haber expirado; la nueva siempre es válida por 1 hora desde el momento de la consulta.
+- El Event Source Mapping de SQS → ExportFunction está definido en este template.
 
-**Pruebas:** test de ausencia de datos personales; test de consistencia de datos.
+**Pruebas:** Test de ausencia de datos personales; test de idempotencia de procesamiento.
+
+**DoD:** Tests pasan; función en `template.yaml` con timeout = 300 s.
 
 ---
 
-### T6.3 — Frontend: dashboard (07) y exportación asíncrona (11)
+### T6.3 — Frontend: exportación básica (pantalla 11) — P0
 | Campo | Valor |
 |-------|-------|
-| Requisito | F11, F7 |
+| Requisito | F7.1–F7.5 |
 | Responsable | JB |
 | Apoyo | LC |
-| Estimación | 6 h |
-| Prioridad | P1 |
-| Dependencias | T3.4, T6.1, T6.2 |
-| Archivos | `frontend/src/features/admin/dashboard/`, `frontend/src/features/admin/export/` |
+| Estimación | 4 h |
+| Prioridad | P0 |
+| Dependencias | T3.4, T6.2 |
+| Archivos | `frontend/src/features/admin/export/` |
 
-**Descripción:** `DashboardPage`: progreso global, métricas, desgloses. `ExportPage`: selector CSV/JSONL, checkbox «Solo aprobadas», botón Exportar que llama a `POST /admin/export` y recibe `job_id`. `useExportJob` hace polling a `GET /admin/export/{job_id}` cada 5 s hasta completar.
+**Descripción:** `ExportPage`: selector CSV/JSONL, checkbox «Solo aprobadas», botón Exportar que llama a `POST /admin/export` y recibe `job_id`. `useExportJob` hace polling a `GET /admin/export/{job_id}` cada 5 s. Muestra spinner y progreso. Cuando `estado = "completado"`, muestra botón Descargar.
 
 **Criterios de aceptación:**
-- El spinner muestra el progreso mientras se genera el archivo.
+- Archivo exportado no contiene `email`, `nombre`, `cognito_sub`.
+- `solo_aprobadas = true` retorna solo registros aprobados.
 - El botón Descargar aparece cuando `estado = "completado"`.
-- Si `estado = "error"`, muestra un mensaje descriptivo.
+- Si se pulsa Descargar dos veces separadas por más de 1 hora, la segunda llamada genera una nueva URL válida (el frontend llama a `GET /admin/export/{job_id}` cada vez, no guarda la URL anterior).
+- Si `estado = "error"`, muestra mensaje descriptivo.
+
+---
+
+### T6.4 — Frontend: dashboard (pantalla 07) — P1
+| Campo | Valor |
+|-------|-------|
+| Requisito | F11.1–F11.4 |
+| Responsable | JB |
+| Apoyo | LC |
+| Estimación | 4 h |
+| Prioridad | P1 |
+| Dependencias | T3.4, T6.1 |
+| Archivos | `frontend/src/features/admin/dashboard/` |
+
+**Descripción:** Progreso global, métricas, desgloses por variante/categoría/tipo, botón Actualizar.
+
+**Criterios de aceptación:**
+- El dashboard muestra los totales correctos.
+- «Colaboradores activos» refleja la última hora, no el día completo.
 
 ---
 
@@ -769,12 +856,17 @@
 | Dependencias | todas las fases anteriores |
 | Archivos | `specs/audit.md` |
 
+**Descripción:** Revisar roles IAM, verificar bucket S3, verificar ausencia de secretos en el repositorio.
+
 **Criterios de aceptación:**
 - Ningún rol IAM tiene wildcards.
-- `git log --all -S "AKIA"` → 0 resultados.
-- Bucket S3: `aws s3api get-public-access-block` confirma todos los ajustes activados.
+- Escaneo de secretos con **Gitleaks** (`gitleaks detect --source . --verbose`) sobre el árbol de trabajo y el historial Git. Ningún secreto real en el repositorio. Gitleaks se instala solo para esta revisión; no es una dependencia de producción.
+- `aws s3api get-public-access-block` confirma todos los ajustes activados en el bucket de audio.
 - Una exportación de muestra no contiene campos personales.
+- La lista de Lambdas con acceso a `UsuariosTable` coincide con PV2 de `specs/requirements.md`.
 - Checklist de seguridad firmado en `specs/audit.md`.
+
+**DoD:** Checklist completado; ningún secreto en el repositorio.
 
 ---
 
@@ -785,13 +877,11 @@
 | Responsable | SC |
 | Estimación | 3 h |
 | Prioridad | P1 |
-| Dependencias | T0.3 |
+| Dependencias | T0.5 |
 | Archivos | `.github/workflows/` o equivalente |
 
-**Descripción:** Pipeline que ejecuta automáticamente `sam validate`, `npm test` (backend), `tsc --noEmit` (frontend), `npm run build` (frontend) en cada push a `main`. El despliegue sigue siendo manual.
-
 **Criterios de aceptación:**
-- Pipeline pasa en verde sobre el estado actual.
+- El pipeline ejecuta `sam validate`, `npm test` (backend), `tsc --noEmit` (frontend), `npm run build` en cada push a `main`.
 - Un PR con tests fallidos bloquea el merge.
 
 ---
@@ -804,17 +894,17 @@
 | Apoyo | LC, JB |
 | Estimación | 3 h |
 | Prioridad | P0 |
-| Dependencias | todas las tareas de Fases 0–6 |
+| Dependencias | todas las tareas de Fases 0–6 (P0 solamente) |
 | Archivos | `README.md` |
 
-**Smoke test:**
-1. Un colaborador completa un lote de 5 tarjetas desde un celular real.
-2. Un revisor aprueba y rechaza muestras.
-3. Un administrador importa 3 frases, consulta el dashboard, lanza una exportación y descarga el archivo.
-4. Verificar que el archivo exportado no contiene datos personales.
-5. Verificar que el gasto en Budgets está por debajo de USD 15.
+**Descripción:** Smoke test: (1) un colaborador completa un lote de **10 tarjetas** (tamaño mínimo válido) desde un celular real; (2) un revisor aprueba y rechaza muestras; (3) un administrador importa 3 frases, lanza una exportación y descarga el archivo; (4) verificar que el archivo no contiene PII; (5) verificar que el gasto en Budgets está por debajo de USD 15. El smoke test no depende de funcionalidades P1 (dashboard, historial completo). El despliegue no es bloqueado por tareas P1 no completadas.
 
-**DoD:** smoke test documentado con capturas en `README.md`; stack desplegado en us-east-2.
+**Criterios de aceptación:**
+- Flujo completo funciona sin errores en producción.
+- Gasto en Budgets < USD 15.
+- El archivo exportado verificado manualmente no contiene PII.
+
+**DoD:** Smoke test documentado en `README.md`; stack desplegado en us-east-2.
 
 ---
 
@@ -829,7 +919,7 @@
 
 **Criterios de aceptación:**
 - `README.md` incluye: configuración local, primer despliegue, scripts post-deploy, smoke test, cómo interpretar alarmas de CloudWatch.
-- Un miembro nuevo puede clonar el repo y llegar a un frontend funcional siguiendo solo el README.
+- Un miembro nuevo puede clonar y llegar a un frontend funcional siguiendo solo el README.
 
 ---
 
@@ -841,8 +931,9 @@
 |-------|-------|
 | T0.1 Versiones y estructura | 3 |
 | T0.2 `.env.example` y README | 1 |
-| T0.3 Validar Node.js 26.x | 2 |
+| T0.3 Validar runtime Node.js | 2 |
 | T0.4 `samconfig.toml` | 1 |
+| T0.5 Inicialización SAM (esqueleto) | 4 |
 | T1.1a Cognito + Hosted UI | 4 |
 | T1.1b Script Google IdP | 2 |
 | T1.2 7 tablas DynamoDB | 4 |
@@ -851,12 +942,12 @@
 | T1.5 Roles IAM | 4 |
 | T1.6 SQS exportación | 2 |
 | T1.7 Budgets + Alarms + EventBridge | 2 |
-| T1.8 Scripts load-env | 1 |
+| T1.8 Script load-env | 1 |
 | T7.1 Revisión de seguridad | 4 |
 | T7.2 Pipeline CI/CD | 3 |
 | T7.3 Despliegue + smoke test | 3 |
 | T7.4 README final | 2 |
-| **Total SC** | **42** |
+| **Total SC** | **46** |
 
 ### Leonardo Carrillo (LC)
 
@@ -884,13 +975,14 @@
 | T3.6 AudioRecorder + S3 presigned POST | 7 |
 | T3.7 Mobile-first + accesibilidad | 3 |
 | T4.2 Pantalla auditoría (08) | 6 |
-| T4.3 Pantalla historial (12) | 5 |
+| T4.3 Pantalla historial (12) — P1 | 5 |
 | T5.1 Banco de frases (09) | 5 |
 | T5.2 Gestión colaboradores (10) | 3 |
-| T6.3 Dashboard (07) + exportación async (11) | 6 |
-| **Total JB** | **51** |
+| T6.3 Exportación (11) — P0 | 4 |
+| T6.4 Dashboard (07) — P1 | 4 |
+| **Total JB** | **53** |
 
-**Total del proyecto: ~158 horas efectivas.**
+**Total del proyecto: ~164 horas efectivas.**
 
 ---
 
@@ -898,17 +990,28 @@
 
 | Punto de integración | Proveedor | Consumidor | Fase |
 |----------------------|-----------|------------|------|
-| Outputs SAM: `UserPoolId`, `ApiBaseUrl` | SC | JB | 1 |
-| Variables de entorno frontend | SC | JB | 1 |
-| Contrato `POST /audio-upload-url` (presigned POST + validaciones) | LC | JB | 2 |
-| Contratos `POST /batches`, `GET /batches/current` (incluye `partial`) | LC | JB | 3 |
-| Contrato `POST /responses` (incluye `respuesta_id` del cliente) | LC | JB | 3 |
-| Contratos reviews (incluyendo re-revisión y `/reserve`) | LC | JB | 4 |
-| Contrato `POST /admin/export` y `GET /admin/export/{job_id}` | LC | JB | 6 |
-| Revisión IAM de las Lambdas | SC | LC | 1 |
-| Nombre del bucket S3 (variable de entorno) | SC | LC | 1 |
+| Esqueleto SAM operativo | SC (T0.5) | LC (T2.1) | 0 |
+| Outputs SAM: `UserPoolId`, `ApiBaseUrl` | SC (T1.1a, T1.4) | JB (T3.4) | 1 |
+| Variables de entorno frontend | SC (T1.8) | JB (T3.4) | 1 |
+| Contrato `POST /audio-upload-url` (presigned POST) | LC (T2.3) | JB (T3.6) | 2 |
+| Contratos `POST /batches`, `GET /batches/current` (incluye `partial`) | LC (T3.1) | JB (T3.5) | 3 |
+| Contrato `POST /responses` (incluye `respuesta_id` del cliente) | LC (T3.3) | JB (T3.5) | 3 |
+| Contratos reviews (incluyendo re-revisión y `/reserve`) | LC (T4.1) | JB (T4.2) | 4 |
+| Contrato `POST /admin/export` y `GET /admin/export/{job_id}` | LC (T6.2) | JB (T6.3) | 6 |
+| Revisión IAM de las Lambdas | SC (T1.5) | LC (todo backend) | 1 |
+| Nombre del bucket S3 (variable de entorno) | SC (T1.3) | LC (T2.3, T3.3) | 1 |
 
 **Regla de integración:** cuando LC cambia el contrato de respuesta de una Lambda, notifica a JB **antes de hacer merge** a `main`. Cambios de outputs SAM que afectan variables de entorno del frontend los comunica SC.
+
+---
+
+## Primeras tareas que puede comenzar cada integrante en paralelo
+
+| Integrante | Primera tarea | Puede comenzar cuando |
+|------------|--------------|----------------------|
+| SC | T0.5 — Inicialización SAM | Inmediatamente |
+| LC | T2.1 — Estructura backend + lib/ | Cuando T0.5 esté completado (esqueleto SAM disponible) |
+| JB | T0.1 — Versiones y estructura frontend | Inmediatamente, en paralelo con SC y LC |
 
 ---
 
@@ -916,26 +1019,32 @@
 
 | Requisito | Tarea(s) |
 |-----------|----------|
-| F1.1–F1.8 | T1.1a, T1.1b, T2.2, T3.4 |
-| F2.1–F2.8 (incluyendo lote parcial y bloqueo atómico) | T3.1, T3.2 |
-| F3.1–F3.7 | T3.5, T3.6 |
-| F4.0–F4.7 (incluyendo `respuesta_id` del cliente y localStorage) | T3.3, T3.5, T3.6 |
-| F5.1–F5.4 | T2.4, T5.1 |
-| F6.1–F6.9 (incluyendo re-revisión) | T4.1, T4.2 |
-| F7.1–F7.5 (exportación asíncrona) | T6.2, T6.3 |
-| F8.1–F8.4 | T4.1, T4.3 |
-| F9 (P1, selección ponderada) | T3.1 (selección base P0); F9 completo es tarea futura P1 |
-| F10.1–F10.5 (incluyendo estado_cuenta separado) | T4.1, T2.5, T5.2 |
-| F11.1–F11.3 | T6.1, T6.3 |
+| F1.1–F1.8 Autenticación | T0.5, T1.1a, T1.1b, T2.2, T3.4 |
+| F2.1–F2.8 Lotes (incluyendo parciales y bloqueo atómico) | T3.1, T3.2 |
+| F3.1–F3.7 Tarjeta de traducción | T3.5, T3.6 |
+| F4.0–F4.7 Guardado (incluyendo `respuesta_id` cliente y localStorage) | T3.3, T3.5, T3.6 |
+| F5.1–F5.4 Banco de frases | T2.4, T5.1 |
+| F6.1–F6.9 Auditoría (incluyendo re-revisión) | T4.1, T4.2 |
+| F7.1–F7.5 Exportación asíncrona | T6.2, T6.3 |
+| F8.1–F8.5 Historial (incluyendo búsqueda por frase) | T4.1, T4.3 |
+| F9.0 Cobertura P0 | T3.1 |
+| F9.1–F9.4 Selección ponderada P1 | T3.1 (selección base); F9.2 es mejora futura |
+| F10.1–F10.6 Colaborador verificado | T4.1, T2.5, T5.2 |
+| F11.1–F11.4 Dashboard | T6.1, T6.4 |
 | NF1 Mobile-first | T3.7, T4.2 |
-| NF2 Audio + presigned POST + 10 MB | T2.3, T3.6 |
+| NF2 Audio + presigned POST | T2.3, T3.6 |
 | NF3 Conectividad/retry | T3.4 (`api.ts`), T3.5, T3.6 |
-| NF4 Rendimiento | T7.3 (smoke test) |
-| NF5 Seguridad (incluyendo URLs TTL) | T1.3–T1.5, T7.1 |
-| NF6 Costos/alertas | T1.7, T7.3 |
-| NF7 UTF-8 NFC | T3.5 (`aymara.ts`) |
-| NF8 Accesibilidad | T3.7 |
-| NF9 Infraestructura SAM + CI/CD | T0.3–T0.4, T1.1–T1.8, T7.2–T7.3 |
+| NF5 Seguridad + TTL | T1.3–T1.5, T7.1 |
+| NF6 Costos | T1.7, T7.3 |
+| NF9 Infraestructura SAM | T0.5, T1.1–T1.8, T7.2–T7.3 |
 | PV1–PV7 Privacidad | T2.2, T3.4, T6.2, T7.1 |
-| DP-1 Node.js 26.x | T0.3 |
-| DP-7 HeadObject | T3.3 (resuelto documentalmente, implementado aquí) |
+| DP-1 Runtime | T0.3 (actualizar a nodejs26.x) |
+| DP-7 HeadObject | T3.3 (resuelto) |
+
+
+**Equipo:**
+- **SC** — Sebastián Chacón: infraestructura AWS, SAM, Cognito, IAM, S3, CI/CD, monitoreo, costos, despliegue.
+- **LC** — Leonardo Carrillo: backend Lambda, DynamoDB, lógica de negocio, API, revisiones, exportación.
+- **JB** — Joaquin Bermejo: frontend React, UX, componentes, grabación de audio, panel administrativo.
+
+**Prioridades:** P0 = MVP obligatorio · P1 = importante si MVP estable · P2 = nice to have, fuera del alcance inicial.

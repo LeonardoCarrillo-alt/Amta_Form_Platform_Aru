@@ -1,9 +1,6 @@
-# More information about the configuration file can be found here:
-# # https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/serverless-sam-cli-config.html
+# Configuración de AWS SAM CLI para Aru.
+# Más información: https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/serverless-sam-cli-config.html
 version = 0.1
-
-[default.global.parameters]
-stack_name = "backend"
 
 [default.build.parameters]
 cached = true
@@ -12,10 +9,26 @@ parallel = true
 [default.validate.parameters]
 lint = true
 
+# Entorno de desarrollo (primer despliegue). Usar con `sam deploy`.
 [default.deploy.parameters]
-capabilities = "CAPABILITY_IAM"
+stack_name = "aru-dev"
+region = "us-east-2"
 confirm_changeset = true
 resolve_s3 = true
+s3_prefix = "aru"
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = "Environment=dev BatchExpiryHours=72 AudioPresignedTtl=900 FrontendOrigin=http://localhost:5173"
+
+# Entorno de producción (despliegue posterior desde la Entrega 4).
+# Usar con `sam deploy --config-env prod`.
+[prod.deploy.parameters]
+stack_name = "aru-prod"
+region = "us-east-2"
+confirm_changeset = true
+resolve_s3 = true
+s3_prefix = "aru"
+capabilities = "CAPABILITY_IAM"
+parameter_overrides = "Environment=prod BatchExpiryHours=72 AudioPresignedTtl=900 FrontendOrigin=https://<amplify-domain>"
 
 [default.package.parameters]
 resolve_s3 = true
