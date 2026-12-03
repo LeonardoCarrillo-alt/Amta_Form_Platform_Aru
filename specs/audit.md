@@ -30,9 +30,9 @@ Este documento registra todos los problemas encontrados durante las revisiones d
 | `specs/requirements.md` | v1.4 | Commitido. Versión activa. |
 | `specs/design.md` | v1.4 | Commitido. Versión activa. |
 | `specs/tasks.md` | v1.4 | Commitido. Versión activa. |
-| `backend/template.yaml` | Hello World | Commitido. Contiene solo el template SAM inicial de ejemplo. Debe ser reemplazado en T0.5. |
-| `plataforma_Amta/frontend/package.json` | — | Commitido. Usa React 19 y TypeScript 7.0 beta. Debe actualizarse en T0.1. |
-| `backend/hello-world/package.json` | — | Commitido. Usa TypeScript 4.8.4 y `@types/node` 20. Será reemplazado por la estructura `src/` de Aru. |
+| `backend/template.yaml` | Esqueleto Aru (T0.5) | Commitido. Reemplazado por el esqueleto Aru con `Parameters` y `Outputs`; validado con `sam validate --lint`. Ver §11. |
+| `plataforma_Amta/frontend/package.json` | React 18 / TS 5 / Vite 5 | Commitido. Actualizado en T0.1 a React `^18.3.1`, TypeScript `^5.9.3` y Vite `^5.4.21`. Ver §11. |
+| `backend/hello-world/package.json` | — | Commitido. Muestra temporal conservada como función de humo del runtime (T0.3); se retirará cuando exista la primera función real de Aru. |
 
 ---
 
@@ -47,6 +47,8 @@ Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarroll
 - Los cinco documentos de specs están en v1.4.
 - `backend/template.yaml` todavía es el Hello World original — se reemplaza en T0.5.
 - `plataforma_Amta/frontend/package.json` todavía tiene React 19 y TS 7.0 beta — se actualiza en T0.1.
+
+> **Actualización posterior (T0.1–T0.5):** el template ya es el esqueleto Aru, el frontend usa React 18 / TypeScript 5 / Vite 5 y el runtime de Lambda es `nodejs26.x` (DP-1 resuelto). El detalle de las decisiones y validaciones está en §11.
 
 ---
 
@@ -354,7 +356,7 @@ Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarroll
 
 | ID | Tema | Responsable | Propuesta | Bloquea |
 |----|------|-------------|-----------|---------|
-| DP-1 | Runtime Node.js 26.x — disponible en Lambda, lanzado mayo 2026, Active LTS oct 2026. El repositorio usa 22.x y debe actualizarse. | SC | Actualizar a `nodejs26.x`. Validar en T0.3. | T0.3 |
+| DP-1 | Runtime Node.js 26.x — disponible en Lambda, lanzado mayo 2026, Active LTS oct 2026. El repositorio usaba 22.x. | SC | **RESUELTO (T0.3)** — `template.yaml` actualizado a `nodejs26.x`; `sam validate --lint`, `sam build` y `sam local invoke` con la imagen `nodejs26` pasan. | — |
 | DP-2 | Texto del consentimiento con remuneración voluntaria | Docente | Validar antes de Entrega 2 | T1.1a |
 | DP-3 | Valores N_objetivo=3, N_máx=5, α=1 | Equipo | Propuestos. Ajustar según cobertura real. | T3.1 |
 | DP-4 | Plazo de liberación de reservas = 72 h | Equipo | 72 horas sin actividad | T3.2 |
@@ -374,7 +376,7 @@ Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarroll
 
 | ID | Validación | Responsable | Tarea |
 |----|-----------|-------------|-------|
-| VT-1 | `nodejs26.x` disponible en AWS Lambda us-east-2 y compatible con esbuild, ts-jest y `@types/node` | SC + LC | T0.3 |
+| VT-1 | `nodejs26.x` disponible en AWS Lambda us-east-2 y compatible con esbuild, ts-jest y `@types/node` | SC + LC | T0.3 — validado en local; falta confirmar en AWS al desplegar |
 | VT-2 | TransactWriteItems para lotes ≤ 49: verificar que 2+2×49=100 acciones no excede el límite y que el agregado de 4 MB se respeta | LC | T3.1 |
 | VT-3 | Bloqueo atómico por usuario (`active_batch_id`): dos peticiones paralelas del mismo usuario no crean dos lotes activos | LC | T3.1 (test de concurrencia) |
 | VT-4 | Presigned POST (`CreatePresignedPost`) funciona desde Chrome Android y Safari iOS sin errores CORS | JB + SC | T3.6 |
@@ -491,7 +493,7 @@ Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarroll
 
 | ID | Validación | Estado |
 |----|-----------|--------|
-| VT-1 | `nodejs26.x` disponible en Lambda us-east-2 y compatible con esbuild/ts-jest | `Pendiente de validación técnica` (T0.3) |
+| VT-1 | `nodejs26.x` disponible en Lambda us-east-2 y compatible con esbuild/ts-jest | `Validado en local` (T0.3): `sam validate --lint`, `sam build` y `sam local invoke` con `public.ecr.aws/lambda/nodejs:26-rapid-x86_64`. La disponibilidad en la cuenta/región real se confirma en el primer despliegue (no realizado). |
 | VT-2 | TransactWriteItems ≤ 100 acciones y ≤ 4 MB para lotes de 49 | `Pendiente de validación técnica` (T3.1) |
 | VT-3 | Bloqueo atómico por usuario: dos peticiones paralelas → un solo lote | `Pendiente de validación técnica` (T3.1) |
 | VT-4 | Presigned POST funciona desde Chrome Android y Safari iOS | `Pendiente de validación técnica` (T3.6) |
@@ -505,6 +507,25 @@ Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarroll
 | VT-12 | SQS VisibilityTimeout = 1800 s suficiente para ExportFunction de 300 s | `Pendiente de validación técnica` (T1.6, T6.2) |
 | VT-13 | `fetchAuthSession({ forceRefresh: true })` funciona en Amplify v6 para renovar claims de grupo | `Pendiente de validación técnica` (T3.4) |
 | VT-14 | Tres Queries separadas en T6.1 correctas para colaboradores activos en 24 h | `Pendiente de validación técnica` (T6.1) |
+
+---
+
+## 11. Registro de implementación T0.1–T0.5
+
+Esta sección registra las decisiones y evidencias de la ejecución de las tareas de la Fase 0. No sustituye el historial de auditoría anterior; lo complementa con el estado posterior a la implementación local.
+
+| Tarea | Decisión / resultado | Evidencia |
+|-------|----------------------|-----------|
+| T0.1 | Se mantiene la ruta canónica `plataforma_Amta/frontend/` (design.md §6.1) para no romper el trabajo existente. La estructura interna `src/` sigue la convención del diseño; las carpetas de `features`, `hooks` y `components` que pertenecen a tareas posteriores se crearán en su propia tarea. Frontend fijado a React `^18.3.1`, TypeScript `^5.9.3` y Vite `^5.4.21`. Se añadió `.gitignore` en la raíz. | `npm install`, `npm run lint`, `npm test` (41 pruebas) y `npm run build` sin errores. |
+| T0.1 | **DP-13 permanece pendiente:** JB no ha confirmado formalmente Tailwind. El frontend actual usa CSS plano; no se añadió Tailwind para no adelantar una decisión no confirmada. | Sin cambios de estilo en esta tarea. |
+| T0.2 | Se crean `.env.example` en la raíz y en `plataforma_Amta/frontend/`, con todas las variables `VITE_*` sin valores reales. El README documenta la copia a `.env.local` y la generación con `scripts/load-env.sh` (T1.8). | `.env.local` queda cubierto por los `.gitignore`; `.env.example` no se ignora. |
+| T0.3 | Runtime actualizado a `nodejs26.x` en `template.yaml` y `engines` de `backend/package.json` a `>=26.0.0`. DP-1 marcado como resuelto. | `sam validate --lint` pasa; `sam build` compila con runtime `nodejs26.x`; `sam local invoke` ejecuta la imagen `public.ecr.aws/lambda/nodejs:26-rapid-x86_64` y devuelve 200. |
+| T0.3 | La máquina de validación usa Node.js 20 en el host. La compatibilidad del *runtime* se comprobó con el contenedor `nodejs26`; la compilación local se ejecutó con las herramientas del proyecto. La disponibilidad en AWS us-east-2 solo se confirmará en el primer despliegue. | VT-1 actualizado a «Validado en local». |
+| T0.4 | `samconfig.toml` separa `aru-dev` (perfil por defecto) y `aru-prod` (`--config-env prod`). Se usan los `parameter_overrides` de design.md §8.4. | `sam validate --lint` y `sam validate --lint --config-env prod` pasan. |
+| T0.5 | `template.yaml` reemplazado por el esqueleto Aru con `Transform`, descripción, `Globals`, los cinco `Parameters` y los seis `Outputs` del diseño. Los valores de los outputs son placeholders que cada tarea T1.x reemplaza sin cambiar nombres ni estructura. | `sam validate --lint` pasa. |
+| T0.5 | `backend/src/functions/` y `backend/src/lib/` ya existían por la implementación de T2.1; no se eliminó código. `hello-world/` y su función se conservan temporalmente como prueba de humo del runtime; se retirarán cuando exista la primera función real. | Estructura verificada en el repositorio. |
+
+**Consecuencia para tareas siguientes:** T1.1a–T1.7 deben reemplazar los placeholders de `ApiBaseUrl`, `UserPoolId`, `UserPoolClientId`, `CognitoHostedUIDomain`, `AudioBucketName` y `ExportQueueUrl` por referencias a los recursos reales, manteniendo los nombres de los outputs y de los parámetros.
 
 ---
 

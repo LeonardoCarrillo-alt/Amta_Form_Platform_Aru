@@ -2,7 +2,7 @@
 
 **Versión:** 1.4  
 **Basado en:** `PRD.md` v1.4 · `specs/requirements.md` v1.4 · `specs/design.md` v1.4  
-**Estado inicial de todas las tareas:** pendiente
+**Estado:** T0.1–T0.5 completadas (evidencia en `specs/audit.md` §11). Las tareas de fases posteriores no se modifican en este cambio.
 
 **Equipo:**
 - **SC** — Sebastián Chacón: infraestructura AWS, SAM, Cognito, IAM, S3, CI/CD, monitoreo, costos, despliegue.
@@ -43,6 +43,7 @@
 | Prioridad | P0 — bloqueante |
 | Dependencias | — |
 | Archivos | `plataforma_Amta/frontend/package.json`, raíz del repo, `.gitignore` raíz |
+| Estado | Completada — evidencia en `specs/audit.md` §11. DP-13 sigue pendiente de confirmación de JB. |
 
 **Descripción:** El `package.json` existente usa React 19 y TypeScript 7.0 beta. El diseño especifica React 18 y TypeScript 5.x estable. La carpeta del frontend está en `plataforma_Amta/frontend/`; el diseño espera `frontend/`. Confirmar con JB la ubicación y versiones definitivas.
 
@@ -66,6 +67,7 @@
 | Prioridad | P0 — bloqueante |
 | Dependencias | T0.1 |
 | Archivos | `.env.example` (frontend y raíz), `README.md` |
+| Estado | Completada — evidencia en `specs/audit.md` §11. |
 
 **Criterios de aceptación:**
 - `.env.example` lista todas las `VITE_*` variables sin valores reales.
@@ -86,6 +88,7 @@
 | Prioridad | P0 — bloqueante |
 | Dependencias | T0.5 |
 | Archivos | `backend/template.yaml`, `backend/package.json` |
+| Estado | Completada — DP-1 resuelto en `specs/audit.md`. |
 
 **Descripción:** El repositorio actualmente usa `nodejs22.x` en `template.yaml`. Node.js 26.x está disponible en AWS Lambda (Active LTS desde octubre de 2026, lanzado en mayo de 2026). Actualizar el runtime a `nodejs26.x` y verificar que las herramientas de build (esbuild, ts-jest) son compatibles. Esta tarea **no modifica código ni dependencias** — solo actualiza la configuración del runtime en `template.yaml` y valida que el proyecto puede compilar con esta versión.
 
@@ -107,6 +110,7 @@
 | Prioridad | P0 |
 | Dependencias | T0.5 |
 | Archivos | `backend/samconfig.toml` |
+| Estado | Completada — evidencia en `specs/audit.md` §11. |
 
 **Criterios de aceptación:**
 - `sam validate --lint` retorna 0 errores.
@@ -126,6 +130,7 @@
 | Prioridad | P0 — **BLOQUEANTE** para toda la infraestructura |
 | Dependencias | — |
 | Archivos | `backend/template.yaml`, `backend/samconfig.toml`, `backend/src/` (estructura vacía) |
+| Estado | Completada — evidencia en `specs/audit.md` §11. |
 
 **Descripción:** El `backend/template.yaml` actual es el Hello World del template SAM inicial. Esta tarea lo reemplaza con el esqueleto de Aru. SC es el único responsable de crear y mantener el template SAM completo.
 
