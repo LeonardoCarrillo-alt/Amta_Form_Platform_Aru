@@ -510,9 +510,9 @@ Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarroll
 
 ---
 
-## 11. Registro de implementación T0.1–T0.5
+## 11. Registro de implementación T0.1–T0.5 y T2.1
 
-Esta sección registra las decisiones y evidencias de la ejecución de las tareas de la Fase 0. No sustituye el historial de auditoría anterior; lo complementa con el estado posterior a la implementación local.
+Esta sección registra las decisiones y evidencias de la ejecución de las tareas de la Fase 0 y de T2.1. No sustituye el historial de auditoría anterior; lo complementa con el estado posterior a la implementación local.
 
 | Tarea | Decisión / resultado | Evidencia |
 |-------|----------------------|-----------|
@@ -525,6 +525,8 @@ Esta sección registra las decisiones y evidencias de la ejecución de las tarea
 | T0.4 | `samconfig.toml` separa `aru-dev` (perfil por defecto) y `aru-prod` (`--config-env prod`), conforme a design.md §8.4. La tarea mencionaba `aru-prod` como `stack_name` por defecto, pero el diseño prohíbe usar producción durante el desarrollo; se prioriza el diseño. Se usan los `parameter_overrides` de §8.4. | `sam validate --lint` y `sam validate --lint --config-env prod` pasan. |
 | T0.5 | `template.yaml` reemplazado por el esqueleto Aru con `Transform`, descripción, `Globals`, los cinco `Parameters` y los seis `Outputs` del diseño. Los valores de los outputs son placeholders que cada tarea T1.x reemplaza sin cambiar nombres ni estructura. | `sam validate --lint` pasa. |
 | T0.5 | `backend/src/functions/` y `backend/src/lib/` ya existían por la implementación de T2.1; no se eliminó código. `hello-world/` y su función se conservan temporalmente como prueba de humo del runtime; se retirarán cuando exista la primera función real. | Estructura verificada en el repositorio. |
+| T2.1 | Estructura `backend/src/{functions,lib}` y los ocho módulos de `lib/`: `types` (7 tablas), `errors`, `auth`, `validation`, `dynamo`, `s3` (presigned POST/GET + HeadObject), `idempotency` (PutItem condicional + `request_hash`) y `verification` (18/20 y muestreo 1/10). Incluye 6 suites con 60 pruebas. Se usa `jest.config.js` en lugar de `jest.config.ts` para no depender de `ts-node`. | `tsc -p src/tsconfig.json` sin errores y `npm test` con 60/60 pruebas en Node.js 26.7.0. |
+| T2.1 | Integración con el esqueleto de T0.5: `s3.ts` lee `AUDIO_PRESIGNED_TTL_SECONDS`, variable que el template ya define en `Globals`. Las variables `TABLE_*` quedan pendientes hasta que T1.2 cree las tablas. | Nombres de variables contrastados contra `backend/template.yaml`. |
 
 **Consecuencia para tareas siguientes:** T1.1a–T1.7 deben reemplazar los placeholders de `ApiBaseUrl`, `UserPoolId`, `UserPoolClientId`, `CognitoHostedUIDomain`, `AudioBucketName` y `ExportQueueUrl` por referencias a los recursos reales, manteniendo los nombres de los outputs y de los parámetros.
 
