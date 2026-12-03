@@ -2,7 +2,7 @@
 
 **Versión:** 1.4  
 **Basado en:** `PRD.md` v1.4 · `specs/requirements.md` v1.4 · `specs/design.md` v1.4  
-**Estado:** T0.1–T0.5, T1.2, T2.1, T3.1 y T3.3 completadas; T1.3 implementada pendiente de validación end-to-end (evidencia en `specs/audit.md` §11). El resto de tareas de fases posteriores permanece pendiente.
+**Estado:** T0.1–T0.5, T1.2, T2.1, T3.1, T3.2 y T3.3 completadas; T1.3 implementada pendiente de validación end-to-end (evidencia en `specs/audit.md` §11). El resto de tareas de fases posteriores permanece pendiente.
 
 **Equipo:**
 - **SC** — Sebastián Chacón: infraestructura AWS, SAM, Cognito, IAM, S3, CI/CD, monitoreo, costos, despliegue.
@@ -494,6 +494,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T1.2, T1.7 |
 | Archivos | `backend/src/functions/batch-cleanup/` |
+| Estado | Completada — evidencia en `specs/audit.md` §11. Función en `template.yaml`; la regla EventBridge se define en T1.7. |
 
 **Descripción:** Realiza **tres Queries separadas** en el GSI `estado-ultima_actividad-index` — una para `estado = "activo"`, otra para `"provisionando"` y otra para `"fallido"`. DynamoDB `KeyConditionExpression` no soporta `IN` en partition key. Las Queries de "activo" y "provisionando" filtran `ultima_actividad < (ahora - 72h)`. La de "fallido" no tiene restricción de tiempo. Por cada lote: (1) marcar el Lote como `"vencido"` o `"fallido_compensado"` con condición de estado; (2) para cada par `(user_id, palabra_id)` correspondiente a las primeras `palabras_adquiridas` posiciones, ejecutar **`TransactWriteItems` atómico** con dos acciones: cambiar Asignaciones de `"asignada"` a `"liberada"` (condición `estado = "asignada"`) y decrementar `reservas_activas` en Lexico_Base (condición `>= 1`); (3) **solo después de completar todas las compensaciones**: limpiar `active_batch_id` en Usuarios (condición `active_batch_id = lote_id`). Procesar en sub-bloques de 24 pares por transacción.
 

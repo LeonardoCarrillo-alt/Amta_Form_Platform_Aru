@@ -510,9 +510,9 @@ Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarroll
 
 ---
 
-## 11. Registro de implementación T0.1–T0.5, T1.2–T1.3, T2.1 y T3.1/T3.3
+## 11. Registro de implementación T0.1–T0.5, T1.2–T1.3, T2.1 y T3.1–T3.3
 
-Esta sección registra las decisiones y evidencias de la ejecución de las tareas de la Fase 0, la persistencia base (T1.2–T1.3), T2.1 y las Lambdas de Fase 3 (T3.1 y T3.3). No sustituye el historial de auditoría anterior; lo complementa con el estado posterior a la implementación local.
+Esta sección registra las decisiones y evidencias de la ejecución de las tareas de la Fase 0, la persistencia base (T1.2–T1.3), T2.1 y las Lambdas de Fase 3 (T3.1–T3.3). No sustituye el historial de auditoría anterior; lo complementa con el estado posterior a la implementación local.
 
 | Tarea | Decisión / resultado | Evidencia |
 |-------|----------------------|-----------|
@@ -535,7 +535,11 @@ Esta sección registra las decisiones y evidencias de la ejecución de las tarea
 | T3.1 | **Criterio corregido:** la aceptación decía que al fallar la fase 2 se limpia `active_batch_id`; se corrigió en `tasks.md` para que coincida con design.md §4.2 y T3.2: se conserva hasta que batch-cleanup compense. El lote queda `fallido` y el bloqueo se mantiene. | Texto actualizado; el test verifica que no se limpia. |
 | T3.3 | `backend/src/functions/responses/{handler,service}.ts`. `TransactWriteItems` de 5–6 acciones: idempotencia condicional, respuesta, asignación, `reservas_activas`, avance/completado del lote y aportes/`active_batch_id`. `HeadObject` + prefijo `audios/{speaker_uuid}/`. DP-8 deshabilitado: todo `pendiente`. `orden_colaborador` y `ciclo_verificacion` se guardan. | Tests: replay por mismo body, 409 por body distinto, carrera resuelta por la condición de idempotencia, 500 en fallo no-idempotente, `HeadObject` 404 → 400, prefijo inválido → 400, suspendido → 403, última tarjeta limpia el bloqueo y DP-8. |
 | T3.3 | **Contrato de respuesta:** design.md §2.2 describe un sobre `{data}`; design.md §4 y el frontend (`api.ts`) esperan el objeto directo. Se usa `jsonResponse` (directo) para no romper el frontend ya mergeado. | Tests de handler verifican 201/200/400/403 con body directo. |
-| T3.1/T3.3 | **Pendiente fuera de estas tareas:** cableado de las Lambdas y rutas en `template.yaml` (T1.4/T1.5) y flujo end-to-end con `upload-url` (T2.3). | Código y pruebas en la rama; sin despliegue. |
+| T3.2 | `backend/src/functions/batch-cleanup/{handler,service}.ts`. Tres Queries por estado en el GSI `estado-ultima_actividad-index` (activo/provisionando con corte de 72 h; fallido sin corte). Compensación por pares en transacciones de hasta 24 pares (48 acciones), con reintento par a par si un bloque se cancela. `active_batch_id` se limpia después de compensar. | `npm run typecheck` y `npm test` (94/94). Tests: 73 h → vencido, 71 h no toca, solo `asignada` se libera, idempotencia, `fallido` → `fallido_compensado`, fallo de compensación conserva el bloqueo y tres Queries separadas. |
+| T3.2 | **Prueba de integración real:** se levantó DynamoDB Local y se ejecutó `sam local invoke BatchCleanupFunction` con un lote de 73 h. Resultado: `lotes_revisados: 1`, `vencidos: 1`, `reservas_liberadas: 2`, `errores: 0`; lote `vencido`, `active_batch_id` NULL, p1/p3 `liberada`, p2 `respondida` y reservas 0. La segunda invocación no encontró lotes (idempotencia). | Evidencia de ejecución local; las variables de endpoint se revirtieron del template. |
+| T3.2 | **Orden de operaciones:** se compensa antes de marcar el lote y se limpia `active_batch_id` al final, para que un fallo a mitad no deje el lote fuera de las consultas ni al usuario bloqueado. Condición de Usuarios `active_batch_id = lote_id`. | Documentado; cumple la invariante de la aceptación. |
+| T3.2 | `esbuild` se movió de `devDependencies` a `dependencies` en `backend/package.json` para que el builder de SAM lo encuentre al empaquetar. La función queda definida en `template.yaml`; la regla `BatchCleanupRule` es T1.7. | `sam validate --lint` y `sam build` pasan. |
+| T3.1–T3.3 | **Pendiente fuera de estas tareas:** cableado de rutas HTTP en `template.yaml` (T1.4/T1.5), flujo end-to-end con `upload-url` (T2.3) y regla EventBridge de batch-cleanup (T1.7). | Código y pruebas en `develop`; sin despliegue. |
 
 **Consecuencia para tareas siguientes:** T1.1a–T1.7 deben reemplazar los placeholders de `ApiBaseUrl`, `UserPoolId`, `UserPoolClientId`, `CognitoHostedUIDomain` y `ExportQueueUrl` por referencias a los recursos reales, manteniendo los nombres de los outputs y de los parámetros. Con las tablas ya creadas (T1.2), las funciones deben declarar las variables `TABLE_*` que consume `backend/src/lib/dynamo.ts` (T1.5/T2.x).
 

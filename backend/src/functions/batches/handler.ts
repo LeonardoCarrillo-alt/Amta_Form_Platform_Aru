@@ -1,5 +1,5 @@
 /**
- * Lambda `batches`: POST /batches y GET /batches/current.
+ * Lambda batches: POST /batches y GET /batches/current.
  */
 
 import { z } from 'zod';
