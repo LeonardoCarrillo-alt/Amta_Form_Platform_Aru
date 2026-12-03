@@ -1,0 +1,216 @@
+.aru-recorder {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-family: var(--aru-fuente);
+  color: var(--aru-texto);
+  text-align: left;
+}
+
+.aru-recorder__label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-recorder__panel {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 72px;
+  padding: 12px 16px 12px 12px;
+  background: var(--aru-arena);
+  border: 1px solid var(--aru-borde);
+  border-radius: var(--aru-radio);
+  overflow: hidden;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.aru-recorder__panel.is-recording {
+  border-color: rgba(158, 27, 50, 0.35);
+  background: #fbf3ef;
+}
+
+.aru-recorder__panel.is-near-limit {
+  border-color: var(--aru-amarillo);
+}
+
+.aru-recorder__main {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--aru-tactil);
+  height: var(--aru-tactil);
+  border: 0;
+  border-radius: var(--aru-radio);
+  background: var(--aru-granate);
+  color: #fff;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.aru-recorder__main:hover:not(:disabled) {
+  background: var(--aru-granate-oscuro);
+}
+
+.aru-recorder__main:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.aru-recorder__main:focus-visible,
+.aru-recorder__link:focus-visible {
+  outline: 3px solid var(--aru-amarillo);
+  outline-offset: 2px;
+}
+
+.aru-recorder__main:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.aru-recorder__main.is-recording,
+.aru-recorder__main.is-recording:hover:not(:disabled) {
+  background: var(--aru-rojo);
+}
+
+.aru-recorder__main.is-recording::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 16px;
+  border: 2px solid var(--aru-rojo);
+  opacity: 0;
+  animation: aru-recorder-halo 1.4s ease-out infinite;
+}
+
+@keyframes aru-recorder-halo {
+  0% {
+    opacity: 0.6;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
+.aru-recorder__wave {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  overflow: hidden;
+}
+
+.aru-recorder__bar {
+  flex: 1 1 0;
+  min-width: 1px;
+  max-width: 4px;
+  border-radius: 2px;
+  background: #d9cdbd;
+  transition: height 0.15s ease;
+}
+
+.aru-recorder__bar.is-filled {
+  background: var(--aru-granate);
+}
+
+.aru-recorder__time {
+  flex: none;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.aru-recorder__progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(158, 27, 50, 0.12);
+}
+
+.aru-recorder__progress > span {
+  display: block;
+  height: 100%;
+  background: var(--aru-granate);
+  transition: width 0.2s linear;
+}
+
+.aru-recorder__panel.is-near-limit .aru-recorder__progress > span {
+  background: var(--aru-amarillo);
+}
+
+.aru-recorder__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.aru-recorder__status {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-recorder__status.is-warning {
+  color: #8a5a10;
+  font-weight: 600;
+}
+
+.aru-recorder__status.is-error {
+  color: var(--aru-rojo);
+  font-weight: 500;
+}
+
+.aru-recorder__actions {
+  display: flex;
+  gap: 4px 16px;
+  flex-wrap: wrap;
+}
+
+.aru-recorder__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--aru-azul);
+  cursor: pointer;
+}
+
+.aru-recorder__link svg {
+  width: 16px;
+  height: 16px;
+}
+
+.aru-recorder__link:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aru-recorder__main.is-recording::after {
+    animation: none;
+  }
+  .aru-recorder__bar,
+  .aru-recorder__progress > span {
+    transition: none;
+  }
+}

@@ -1,0 +1,19 @@
+/* Paleta de Aru (mockups de Figma). T3.7 puede ampliar estos tokens. */
+:root {
+  --aru-granate: #9e1b32;
+  --aru-granate-oscuro: #7d1527;
+  --aru-azul: #1f4e79;
+  --aru-amarillo: #e8a33d;
+  --aru-verde: #3c7a4a;
+  --aru-rojo: #d64545;
+  --aru-arena: #f7f1e8;
+  --aru-arena-oscura: #efe6d8;
+  --aru-superficie: #ffffff;
+  --aru-texto: #2b2118;
+  --aru-texto-secundario: #6b5f55;
+  --aru-borde: #e6dccd;
+  --aru-radio: 12px;
+  --aru-radio-tarjeta: 16px;
+  --aru-tactil: 48px;
+  --aru-fuente: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
