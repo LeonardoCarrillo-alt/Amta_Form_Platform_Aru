@@ -328,6 +328,36 @@ Resources:
         EntryPoints:
           - src/functions/batch-cleanup/handler.ts
 
+  # T2.3 — presigned POST de audio. La ruta HTTP se cablea en T1.4.
+  UploadUrlFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/functions/upload-url/handler.handler
+      Timeout: 10
+      Environment:
+        Variables:
+          TABLE_LOTES: !Ref LotesTable
+          TABLE_USUARIOS: !Ref UsuariosTable
+          AUDIO_BUCKET: !Ref AudioBucket
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref LotesTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref UsuariosTable
+        - Statement:
+            - Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub "${AudioBucket.Arn}/audios/*"
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2022"
+        Sourcemap: true
+        EntryPoints:
+          - src/functions/upload-url/handler.ts
+
 Outputs:
   # Los valores de infraestructura se reemplazan por referencias reales a
   # medida que se completan las tareas. Los outputs restantes conservan

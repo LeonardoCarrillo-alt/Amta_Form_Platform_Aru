@@ -2,7 +2,7 @@
 
 **Versión:** 1.4  
 **Basado en:** `PRD.md` v1.4 · `specs/requirements.md` v1.4 · `specs/design.md` v1.4  
-**Estado:** T0.1–T0.5, T1.2, T2.1, T3.1, T3.2 y T3.3 completadas; T1.3 implementada pendiente de validación end-to-end (evidencia en `specs/audit.md` §11). El resto de tareas de fases posteriores permanece pendiente.
+**Estado:** T0.1–T0.5, T1.2, T2.1, T2.3, T3.1, T3.2 y T3.3 completadas; T1.3 implementada pendiente de validación end-to-end (evidencia en `specs/audit.md` §11). El resto de tareas de fases posteriores permanece pendiente.
 
 **Equipo:**
 - **SC** — Sebastián Chacón: infraestructura AWS, SAM, Cognito, IAM, S3, CI/CD, monitoreo, costos, despliegue.
@@ -398,6 +398,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T1.3 |
 | Archivos | `backend/src/functions/upload-url/` |
+| Estado | Completada — evidencia en `specs/audit.md` §11. Función en `template.yaml`; la ruta HTTP se cablea en T1.4. |
 
 **Descripción:** Validar todos los parámetros: `respuesta_id` (UUID v4), `lote_id` pertenece al usuario y está activo, `palabra_id` está en la posición `indice_actual`, `content_type` válido, `estado_cuenta = "activo"`. El `speaker_uuid` se extrae del token, nunca del body. Generar presigned POST con `content-length-range: [1, 10485760]`. La extensión de la clave S3 se calcula del `content_type`.
 

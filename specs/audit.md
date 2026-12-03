@@ -510,9 +510,9 @@ Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarroll
 
 ---
 
-## 11. Registro de implementación T0.1–T0.5, T1.2–T1.3, T2.1 y T3.1–T3.3
+## 11. Registro de implementación T0.1–T0.5, T1.2–T1.3, T2.1, T2.3 y T3.1–T3.3
 
-Esta sección registra las decisiones y evidencias de la ejecución de las tareas de la Fase 0, la persistencia base (T1.2–T1.3), T2.1 y las Lambdas de Fase 3 (T3.1–T3.3). No sustituye el historial de auditoría anterior; lo complementa con el estado posterior a la implementación local.
+Esta sección registra las decisiones y evidencias de la ejecución de las tareas de la Fase 0, la persistencia base (T1.2–T1.3), T2.1, T2.3 y las Lambdas de Fase 3 (T3.1–T3.3). No sustituye el historial de auditoría anterior; lo complementa con el estado posterior a la implementación local.
 
 | Tarea | Decisión / resultado | Evidencia |
 |-------|----------------------|-----------|
@@ -539,7 +539,10 @@ Esta sección registra las decisiones y evidencias de la ejecución de las tarea
 | T3.2 | **Prueba de integración real:** se levantó DynamoDB Local y se ejecutó `sam local invoke BatchCleanupFunction` con un lote de 73 h. Resultado: `lotes_revisados: 1`, `vencidos: 1`, `reservas_liberadas: 2`, `errores: 0`; lote `vencido`, `active_batch_id` NULL, p1/p3 `liberada`, p2 `respondida` y reservas 0. La segunda invocación no encontró lotes (idempotencia). | Evidencia de ejecución local; las variables de endpoint se revirtieron del template. |
 | T3.2 | **Orden de operaciones:** se compensa antes de marcar el lote y se limpia `active_batch_id` al final, para que un fallo a mitad no deje el lote fuera de las consultas ni al usuario bloqueado. Condición de Usuarios `active_batch_id = lote_id`. | Documentado; cumple la invariante de la aceptación. |
 | T3.2 | `esbuild` se movió de `devDependencies` a `dependencies` en `backend/package.json` para que el builder de SAM lo encuentre al empaquetar. La función queda definida en `template.yaml`; la regla `BatchCleanupRule` es T1.7. | `sam validate --lint` y `sam build` pasan. |
-| T3.1–T3.3 | **Pendiente fuera de estas tareas:** cableado de rutas HTTP en `template.yaml` (T1.4/T1.5), flujo end-to-end con `upload-url` (T2.3) y regla EventBridge de batch-cleanup (T1.7). | Código y pruebas en `develop`; sin despliegue. |
+| T2.3 | `backend/src/functions/upload-url/{handler,service}.ts`. Valida UUID v4, `content_type` (`audio/webm`/`audio/mp4`), lote del usuario y activo, `palabra_id` en `indice_actual`, cuenta activa y consentimiento. La clave usa el `user_id` del token, nunca un speaker del body; soporta `_v{n}`. Devuelve `{url, fields, audio_key}` directo. | `npm run typecheck` y `npm test` (104/104). Tests: content_type inválido → 400, lote de otro usuario → 404, lote no activo → 409, tarjeta fuera de orden → 409, suspendido → 403, speaker del body ignorado, TTL 900 y `maxBytes` 10 MB. |
+| T2.3 | **Prueba de integración real:** DynamoDB Local + `sam local invoke UploadUrlFunction`. Respuesta 200 con `audio_key = audios/u1/{respuesta_id}.webm`; la `Policy` decodificada incluye `content-length-range [1, 10485760]` y expiración a 900 s. | Evidencia local; variables de endpoint/tablas se revirtieron del template. |
+| T2.3 | **IAM:** design.md §8.3 no asigna DynamoDB a `UploadUrlFunction`, pero las validaciones exigen GetItem en Lotes y Usuarios. Se añadieron `DynamoDBReadPolicy` para ambas tablas y `s3:PutObject` en `audios/*`. La ruta HTTP se cablea en T1.4. | `sam validate --lint` y `sam build` pasan. |
+| T2.3 y T3.1–T3.3 | **Pendiente fuera de estas tareas:** cableado de rutas HTTP en `template.yaml` (T1.4/T1.5) y regla EventBridge de batch-cleanup (T1.7). | Código y pruebas en `develop`; sin despliegue. |
 
 **Consecuencia para tareas siguientes:** T1.1a–T1.7 deben reemplazar los placeholders de `ApiBaseUrl`, `UserPoolId`, `UserPoolClientId`, `CognitoHostedUIDomain` y `ExportQueueUrl` por referencias a los recursos reales, manteniendo los nombres de los outputs y de los parámetros. Con las tablas ya creadas (T1.2), las funciones deben declarar las variables `TABLE_*` que consume `backend/src/lib/dynamo.ts` (T1.5/T2.x).
 
