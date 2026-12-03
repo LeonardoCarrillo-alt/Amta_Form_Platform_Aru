@@ -2,7 +2,7 @@
 
 **Versión:** 1.4  
 **Basado en:** `PRD.md` v1.4 · `specs/requirements.md` v1.4 · `specs/design.md` v1.4  
-**Estado:** T0.1–T0.5 completadas (evidencia en `specs/audit.md` §11). Las tareas de fases posteriores no se modifican en este cambio.
+**Estado:** T0.1–T0.5 y T2.1 completadas (evidencia en `specs/audit.md` §11). El resto de tareas de fases posteriores permanece pendiente.
 
 **Equipo:**
 - **SC** — Sebastián Chacón: infraestructura AWS, SAM, Cognito, IAM, S3, CI/CD, monitoreo, costos, despliegue.
@@ -350,6 +350,7 @@ La tarea incluye:
 | Prioridad | P0 — bloqueante para todo el backend |
 | Dependencias | T0.5 |
 | Archivos | `backend/src/`, `backend/jest.config.ts`, `backend/src/tsconfig.json` |
+| Estado | Completada — evidencia en `specs/audit.md` §11. Implementada en `jest.config.js` (no `.ts`) para no depender de `ts-node`. |
 
 **Descripción:** Estructura de carpetas según `design.md` §7.1. Archivos `lib/`: `types.ts` (interfaces de las 7 tablas con todos los campos de `design.md` §3), `dynamo.ts`, `s3.ts` (presigned POST + GET + HeadObject), `auth.ts` (`requireGroup`, `requireActiveAccount`), `validation.ts` (wrapper zod), `idempotency.ts` (PutItem condicional atómico con `request_hash`), `verification.ts` (`evaluarVerificacion`), `errors.ts`. Configurar `jest.config.ts` y `tsconfig.json`.
 
