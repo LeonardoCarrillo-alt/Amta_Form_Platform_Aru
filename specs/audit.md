@@ -510,9 +510,9 @@ Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarroll
 
 ---
 
-## 11. Registro de implementación T0.1–T0.5, T1.2–T1.3 y T2.1
+## 11. Registro de implementación T0.1–T0.5, T1.2–T1.3, T2.1 y T3.1/T3.3
 
-Esta sección registra las decisiones y evidencias de la ejecución de las tareas de la Fase 0, la persistencia base (T1.2–T1.3) y T2.1. No sustituye el historial de auditoría anterior; lo complementa con el estado posterior a la implementación local.
+Esta sección registra las decisiones y evidencias de la ejecución de las tareas de la Fase 0, la persistencia base (T1.2–T1.3), T2.1 y las Lambdas de Fase 3 (T3.1 y T3.3). No sustituye el historial de auditoría anterior; lo complementa con el estado posterior a la implementación local.
 
 | Tarea | Decisión / resultado | Evidencia |
 |-------|----------------------|-----------|
@@ -531,6 +531,11 @@ Esta sección registra las decisiones y evidencias de la ejecución de las tarea
 | T1.3 | **Pendiente de validación end-to-end.** Los criterios «subir sin presigned URL → 403» y el DoD (presigned POST desde navegador sin errores CORS) requieren desplegar el bucket y la Lambda `upload-url` (T2.3); se probarán en la cuenta de pruebas. | Código integrado en `develop`; T1.3 no se marca completada. |
 | T2.1 | Estructura `backend/src/{functions,lib}` y los ocho módulos de `lib/`: `types` (7 tablas), `errors`, `auth`, `validation`, `dynamo`, `s3` (presigned POST/GET + HeadObject), `idempotency` (PutItem condicional + `request_hash`) y `verification` (18/20 y muestreo 1/10). Incluye 6 suites con 60 pruebas. Se usa `jest.config.js` en lugar de `jest.config.ts` para no depender de `ts-node`. | `tsc -p src/tsconfig.json` sin errores y `npm test` con 60/60 pruebas en Node.js 26.7.0. |
 | T2.1 | Integración con el esqueleto de T0.5: `s3.ts` lee `AUDIO_PRESIGNED_TTL_SECONDS`, variable que el template ya define en `Globals`. Las variables `TABLE_*` quedan pendientes hasta que T1.2 cree las tablas. | Nombres de variables contrastados contra `backend/template.yaml`. |
+| T3.1 | `backend/src/functions/batches/{handler,service}.ts`. Creación con bloqueo atómico (`attribute_not_exists(active_batch_id) OR attribute_type(active_batch_id, :tipoNulo)`), lote ≤ 49 en una transacción y > 49 en bloques de 49. Selección por menor cobertura con desempate aleatorio; excluye asignaciones previas y elementos en `N_máx`. `LoteItem` gana `requested_size` para calcular `partial` (hueco de design.md §3.3). | `npm run typecheck` y `npm test` (86/86). Tests de lote parcial, 0 disponibles (400), concurrencia (409), 500 elementos (≤ 100 acciones por transacción) y fallo de fase 2 (lote `fallido`). |
+| T3.1 | **Interpretación de la aceptación:** la tarea dice que al fallar la fase 2 se limpia `active_batch_id`, pero design.md §4.2 y T3.2 exigen conservarlo hasta que batch-cleanup compense. Se prioriza el diseño: el lote queda `fallido` y el bloqueo se mantiene. | Documentado aquí; el test verifica que no se limpia. |
+| T3.3 | `backend/src/functions/responses/{handler,service}.ts`. `TransactWriteItems` de 5–6 acciones: idempotencia condicional, respuesta, asignación, `reservas_activas`, avance/completado del lote y aportes/`active_batch_id`. `HeadObject` + prefijo `audios/{speaker_uuid}/`. DP-8 deshabilitado: todo `pendiente`. `orden_colaborador` y `ciclo_verificacion` se guardan. | Tests: replay por mismo body, 409 por body distinto, carrera resuelta por la condición de idempotencia, 500 en fallo no-idempotente, `HeadObject` 404 → 400, prefijo inválido → 400, suspendido → 403, última tarjeta limpia el bloqueo y DP-8. |
+| T3.3 | **Contrato de respuesta:** design.md §2.2 describe un sobre `{data}`; design.md §4 y el frontend (`api.ts`) esperan el objeto directo. Se usa `jsonResponse` (directo) para no romper el frontend ya mergeado. | Tests de handler verifican 201/200/400/403 con body directo. |
+| T3.1/T3.3 | **Pendiente fuera de estas tareas:** cableado de las Lambdas y rutas en `template.yaml` (T1.4/T1.5) y flujo end-to-end con `upload-url` (T2.3). | Código y pruebas en la rama; sin despliegue. |
 
 **Consecuencia para tareas siguientes:** T1.1a–T1.7 deben reemplazar los placeholders de `ApiBaseUrl`, `UserPoolId`, `UserPoolClientId`, `CognitoHostedUIDomain` y `ExportQueueUrl` por referencias a los recursos reales, manteniendo los nombres de los outputs y de los parámetros. Con las tablas ya creadas (T1.2), las funciones deben declarar las variables `TABLE_*` que consume `backend/src/lib/dynamo.ts` (T1.5/T2.x).
 

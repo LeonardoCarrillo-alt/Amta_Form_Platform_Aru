@@ -25,6 +25,19 @@ export function success<T>(data: T, statusCode = 200): HttpResponse {
   };
 }
 
+/**
+ * Respuesta JSON directa, sin sobre `{ data }`.
+ * Se usa en los contratos de design.md §4 (batches, responses), que el
+ * frontend consume tal cual.
+ */
+export function jsonResponse<T>(data: T, statusCode = 200): HttpResponse {
+  return {
+    statusCode,
+    headers: { ...JSON_HEADERS },
+    body: JSON.stringify(data),
+  };
+}
+
 /** Respuesta 204 sin cuerpo. */
 export function noContent(): HttpResponse {
   return {

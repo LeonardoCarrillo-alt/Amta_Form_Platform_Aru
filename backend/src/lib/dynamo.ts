@@ -97,6 +97,24 @@ export async function query<T>(
   };
 }
 
+/** Pagina una Query hasta agotar `LastEvaluatedKey`. */
+export async function queryAll<T>(
+  params: QueryCommandInput,
+  client: DocumentClient = ddb,
+): Promise<T[]> {
+  const items: T[] = [];
+  let startKey: Record<string, unknown> | undefined;
+  do {
+    const page = await query<T>(
+      startKey ? { ...params, ExclusiveStartKey: startKey } : params,
+      client,
+    );
+    items.push(...page.items);
+    startKey = page.lastEvaluatedKey;
+  } while (startKey);
+  return items;
+}
+
 export async function transactWrite(
   params: TransactWriteCommandInput,
   client: DocumentClient = ddb,
@@ -147,4 +165,19 @@ export function transactionHadConditionalFailure(error: unknown): boolean {
   }
   const reasons = (error as { CancellationReasons?: Array<{ Code?: string }> }).CancellationReasons;
   return Array.isArray(reasons) && reasons.some((reason) => reason.Code === 'ConditionalCheckFailed');
+}
+
+/**
+ * Códigos de cancelación de una `TransactionCanceledException`, en el mismo
+ * orden en que se enviaron las acciones. Devuelve `[]` si no aplica.
+ */
+export function cancellationCodes(error: unknown): string[] {
+  if (!isTransactionCanceled(error)) {
+    return [];
+  }
+  const reasons = (error as { CancellationReasons?: Array<{ Code?: string }> }).CancellationReasons;
+  if (!Array.isArray(reasons)) {
+    return [];
+  }
+  return reasons.map((reason) => reason.Code ?? 'None');
 }
