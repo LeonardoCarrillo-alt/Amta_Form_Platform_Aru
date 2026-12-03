@@ -302,6 +302,7 @@ Resources:
               - "*"
             MaxAge: 3000
 
+
   # T3.2 — limpieza horaria de lotes vencidos. La regla EventBridge se
   # define en T1.7.
   BatchCleanupFunction:
