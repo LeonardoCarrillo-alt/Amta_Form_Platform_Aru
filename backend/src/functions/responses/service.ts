@@ -1,5 +1,5 @@
 /**
- * T3.3 — POST /responses (design.md §4.3).
+ * POST /responses (design.md §4.3).
  */
 
 import { ApiError, ConflictError } from '../../lib/errors';

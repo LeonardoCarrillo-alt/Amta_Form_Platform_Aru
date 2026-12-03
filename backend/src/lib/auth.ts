@@ -1,8 +1,8 @@
 /**
- * Autorización basada en el autorizador JWT de API Gateway (HTTP API v2).
+ * Autorización JWT de API Gateway (HTTP API v2).
  *
  * El token lo valida API Gateway antes de invocar la Lambda. Aquí solo se
- * leen los claims (`sub`, `cognito:groups`, `email`) y se aplican las reglas
+ * leen los claims (sub, cognito:groups, email) y se aplican las reglas
  * de grupo / cuenta / consentimiento. Nunca se verifica la firma del token.
  */
 
@@ -49,8 +49,8 @@ function asString(value: unknown): string | undefined {
 }
 
 /**
- * Normaliza el claim `cognito:groups`, que puede llegar como arreglo o como
- * cadena (`"[Admins Reviewers]"`, `"Admins,Reviewers"`, `"Admins"`).
+ * Normaliza el claim cognito:groups, que puede llegar como arreglo o como
+ * cadena ("[Admins Reviewers]", "Admins,Reviewers", "Admins").
  */
 export function parseGroups(value: unknown): string[] {
   if (Array.isArray(value)) {
