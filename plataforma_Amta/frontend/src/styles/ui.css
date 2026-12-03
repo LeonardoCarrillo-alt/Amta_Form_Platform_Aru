@@ -1,0 +1,206 @@
+/* Componentes visuales compartidos (botones, tarjetas, campos, avisos). */
+:root {
+  --aru-franja: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='8'%3E%3Crect x='3' y='1' width='6' height='6' fill='%239E1B32'/%3E%3Cpath d='M18 0l4 4-4 4-4-4z' fill='%233C7A4A'/%3E%3Crect x='27' y='1' width='6' height='6' fill='%23E8A33D'/%3E%3Cpath d='M42 0l4 4-4 4-4-4z' fill='%231F4E79'/%3E%3C/svg%3E");
+}
+
+.aru-franja {
+  height: 8px;
+  background-image: var(--aru-franja);
+  background-repeat: repeat-x;
+  background-size: auto 8px;
+}
+
+.aru-eyebrow {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--aru-granate);
+}
+
+.aru-label {
+  display: block;
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--aru-tactil);
+  padding: 0 24px;
+  border-radius: var(--aru-radio);
+  border: 1px solid transparent;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.aru-btn:focus-visible,
+.aru-link:focus-visible,
+.aru-input:focus-visible {
+  outline: 3px solid var(--aru-amarillo);
+  outline-offset: 2px;
+}
+
+.aru-btn--primary {
+  background: var(--aru-granate);
+  color: #fff;
+}
+
+.aru-btn--primary:hover:not(:disabled) {
+  background: var(--aru-granate-oscuro);
+}
+
+.aru-btn--secondary {
+  background: var(--aru-superficie);
+  border-color: var(--aru-borde);
+  color: var(--aru-granate);
+}
+
+.aru-btn--secondary:hover:not(:disabled) {
+  border-color: var(--aru-granate);
+}
+
+.aru-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.aru-btn--block {
+  width: 100%;
+}
+
+.aru-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--aru-azul);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.aru-link:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.aru-card {
+  position: relative;
+  background: var(--aru-superficie);
+  border: 1px solid var(--aru-borde);
+  border-radius: var(--aru-radio-tarjeta);
+  box-shadow: 0 1px 2px rgba(43, 33, 24, 0.04), 0 8px 24px rgba(43, 33, 24, 0.05);
+  overflow: hidden;
+}
+
+.aru-card--franja::before {
+  content: '';
+  display: block;
+  height: 8px;
+  background-image: var(--aru-franja);
+  background-repeat: repeat-x;
+  background-size: auto 8px;
+}
+
+.aru-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: #e3ebf3;
+  color: var(--aru-azul);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.aru-chip--neutral {
+  background: var(--aru-arena-oscura);
+  color: var(--aru-texto-secundario);
+}
+
+.aru-input {
+  width: 100%;
+  min-height: var(--aru-tactil);
+  padding: 12px 14px;
+  border: 1px solid var(--aru-borde);
+  border-radius: var(--aru-radio);
+  background: var(--aru-superficie);
+  font-size: 16px; /* 16 px evita el zoom automático de iOS */
+  line-height: 1.4;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.aru-input:focus {
+  border-color: var(--aru-amarillo);
+  box-shadow: 0 0 0 3px rgba(232, 163, 61, 0.18);
+  outline: none;
+}
+
+textarea.aru-input {
+  resize: vertical;
+  min-height: 88px;
+}
+
+.aru-alert {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: var(--aru-radio);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.aru-alert--info {
+  background: #e3ebf3;
+  color: var(--aru-azul);
+}
+
+.aru-alert--error {
+  background: #fbe9e9;
+  color: #8f2424;
+  border: 1px solid #f2c4c4;
+}
+
+.aru-alert--warning {
+  background: #fdf1dc;
+  color: #7a4d08;
+  border: 1px solid #f3d7a6;
+}
+
+.aru-alert p {
+  margin: 0;
+}
+
+.aru-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--aru-arena-oscura);
+  overflow: hidden;
+}
+
+.aru-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--aru-granate);
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}

@@ -1,0 +1,369 @@
+/* Pantalla 03 — Elegir lote */
+.aru-batch {
+  max-width: 1040px;
+  margin: 0 auto;
+}
+
+.aru-batch__resume {
+  align-items: center;
+  margin-bottom: 40px;
+}
+
+.aru-batch__resume-eyebrow {
+  margin: 0 0 4px !important;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.aru-batch__resume-text {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.aru-batch__title {
+  max-width: 460px;
+  margin: 12px 0 10px;
+  font-size: 38px;
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: -0.015em;
+}
+
+.aru-batch__subtitle {
+  margin: 0 0 32px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-batch__options {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+.aru-batch__option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 140px;
+  padding: 20px;
+  border: 1px solid var(--aru-borde);
+  border-radius: var(--aru-radio);
+  background: var(--aru-superficie);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.aru-batch__option:hover:not(:disabled) {
+  border-color: var(--aru-granate);
+}
+
+.aru-batch__option:focus-visible,
+.aru-end__size:focus-visible {
+  outline: 3px solid var(--aru-amarillo);
+  outline-offset: 2px;
+}
+
+.aru-batch__option:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.aru-batch__option.is-selected {
+  border-color: var(--aru-granate);
+  background: #f9ebee;
+}
+
+.aru-batch__option-n {
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.aru-batch__option.is-selected .aru-batch__option-n {
+  color: var(--aru-granate);
+}
+
+.aru-batch__option-label {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.aru-batch__option-time {
+  margin-top: auto;
+  font-size: 13px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-batch__option-dot {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid #7a6e64;
+}
+
+.aru-batch__option.is-selected .aru-batch__option-dot {
+  border: 0;
+  background: var(--aru-granate);
+}
+
+.aru-batch__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.aru-batch__note {
+  margin: 0;
+  font-size: 14px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-batch__start {
+  min-width: 280px;
+}
+
+.aru-batch__partial {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+@media (max-width: 720px) {
+  .aru-batch__resume {
+    margin-bottom: 24px;
+  }
+  .aru-batch__title {
+    font-size: 28px;
+  }
+  .aru-batch__subtitle {
+    margin-bottom: 20px;
+  }
+  .aru-batch__options {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .aru-batch__option {
+    flex-direction: row;
+    align-items: center;
+    gap: 0;
+    min-height: 56px;
+    padding: 8px 16px;
+  }
+  .aru-batch__option-n {
+    width: 68px;
+    font-size: 24px;
+  }
+  .aru-batch__option-label {
+    flex: 1;
+    color: var(--aru-texto-secundario);
+    font-weight: 400;
+  }
+  .aru-batch__option-time {
+    margin: 0 44px 0 0;
+  }
+  .aru-batch__option-dot {
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .aru-batch__footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .aru-batch__start {
+    min-width: 0;
+  }
+}
+
+/* Pantalla 05 — Fin de lote */
+.aru-end {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 64px;
+  max-width: 1040px;
+  margin: 24px auto 0;
+  align-items: start;
+}
+
+.aru-end__check {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: #dfeadf;
+  color: var(--aru-verde);
+}
+
+.aru-end__title {
+  margin: 28px 0 12px;
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.aru-end__text {
+  margin: 0 0 40px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-end__summary {
+  padding-bottom: 24px;
+}
+
+.aru-end__summary > .aru-label {
+  padding: 20px 24px 0;
+}
+
+.aru-end__stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 12px 24px 0;
+}
+
+.aru-end__stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.aru-end__stats > div + div {
+  padding-left: 24px;
+  border-left: 1px solid var(--aru-borde);
+}
+
+.aru-end__stat {
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.aru-end__stat--granate {
+  color: var(--aru-granate);
+}
+
+.aru-end__stat--azul {
+  color: var(--aru-azul);
+}
+
+.aru-end__extra {
+  margin: 16px 24px 0;
+  font-size: 14px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-end__saved {
+  margin: 20px 0 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--aru-verde);
+}
+
+.aru-end__next {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 28px;
+}
+
+.aru-end__next > * {
+  margin-left: 28px !important;
+  margin-right: 28px !important;
+}
+
+.aru-end__next > .aru-btn--block {
+  width: auto;
+}
+
+.aru-end__next > .aru-eyebrow {
+  margin-top: 28px !important;
+}
+
+.aru-end__next-title {
+  margin: 8px 0 0;
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.aru-end__next-text {
+  margin: 0 0 12px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-end__sizes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.aru-end__size {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 16px;
+  border: 1px solid var(--aru-borde);
+  border-radius: var(--aru-radio);
+  background: var(--aru-superficie);
+  cursor: pointer;
+}
+
+.aru-end__size strong {
+  font-size: 26px;
+}
+
+.aru-end__size span {
+  font-size: 13px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-end__size.is-selected {
+  border-color: var(--aru-granate);
+  background: #f9ebee;
+  color: var(--aru-granate);
+}
+
+.aru-end__foot {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-end__bye {
+  padding: 28px 0;
+}
+
+.aru-end__bye h2 {
+  margin: 8px 0;
+  font-size: 26px;
+}
+
+.aru-end__bye p:not(.aru-eyebrow) {
+  margin: 0 0 20px;
+  color: var(--aru-texto-secundario);
+}
+
+@media (max-width: 900px) {
+  .aru-end {
+    grid-template-columns: 1fr;
+    gap: 28px;
+    margin-top: 8px;
+  }
+  .aru-end__title {
+    margin-top: 16px;
+    font-size: 28px;
+  }
+  .aru-end__text {
+    margin-bottom: 24px;
+  }
+}
