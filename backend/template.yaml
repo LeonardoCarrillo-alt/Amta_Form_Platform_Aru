@@ -76,10 +76,230 @@ Resources:
         EntryPoints:
           - app.ts
 
+  # ---------------------------------------------------------------------------
+  # T1.2 — Persistencia DynamoDB (design.md §3)
+  # Todas las tablas usan PAY_PER_REQUEST. Solo se declaran en
+  # AttributeDefinitions los atributos que forman claves de tabla o de GSI.
+  # ---------------------------------------------------------------------------
+  LexicoBaseTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: palabra_id
+          AttributeType: S
+        - AttributeName: estado
+          AttributeType: S
+        - AttributeName: creado_en
+          AttributeType: S
+      KeySchema:
+        - AttributeName: palabra_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: estado-creado_en-index
+          KeySchema:
+            - AttributeName: estado
+              KeyType: HASH
+            - AttributeName: creado_en
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  UsuariosTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: cognito_sub
+          AttributeType: S
+        - AttributeName: estado_verificacion
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: cognito_sub-index
+          KeySchema:
+            - AttributeName: cognito_sub
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+        - IndexName: estado_verificacion-index
+          KeySchema:
+            - AttributeName: estado_verificacion
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+
+  LotesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: lote_id
+          AttributeType: S
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: estado
+          AttributeType: S
+        - AttributeName: ultima_actividad
+          AttributeType: S
+      KeySchema:
+        - AttributeName: lote_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: user_id-estado-index
+          KeySchema:
+            - AttributeName: user_id
+              KeyType: HASH
+            - AttributeName: estado
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: estado-ultima_actividad-index
+          KeySchema:
+            - AttributeName: estado
+              KeyType: HASH
+            - AttributeName: ultima_actividad
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  AsignacionesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: palabra_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+        - AttributeName: palabra_id
+          KeyType: RANGE
+
+  RespuestasTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: respuesta_id
+          AttributeType: S
+        - AttributeName: estado_revision
+          AttributeType: S
+        - AttributeName: timestamp
+          AttributeType: S
+        - AttributeName: palabra_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: respuesta_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: estado_revision-timestamp-index
+          KeySchema:
+            - AttributeName: estado_revision
+              KeyType: HASH
+            - AttributeName: timestamp
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: palabra_id-timestamp-index
+          KeySchema:
+            - AttributeName: palabra_id
+              KeyType: HASH
+            - AttributeName: timestamp
+              KeyType: RANGE
+          Projection:
+            ProjectionType: INCLUDE
+            NonKeyAttributes:
+              - speaker_uuid
+              - estado_revision
+              - traduccion_aymara
+
+  RevisionesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: revision_id
+          AttributeType: S
+        - AttributeName: respuesta_id
+          AttributeType: S
+        - AttributeName: fecha
+          AttributeType: S
+        - AttributeName: revisor_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: revision_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: respuesta_id-fecha-index
+          KeySchema:
+            - AttributeName: respuesta_id
+              KeyType: HASH
+            - AttributeName: fecha
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: revisor_id-fecha-index
+          KeySchema:
+            - AttributeName: revisor_id
+              KeyType: HASH
+            - AttributeName: fecha
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  IdempotencyTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: idempotency_key
+          AttributeType: S
+      KeySchema:
+        - AttributeName: idempotency_key
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+
+  # ---------------------------------------------------------------------------
+  # T1.3 — Bucket privado de audio (design.md §2.5)
+  # Versionado desactivado: no se declara VersioningConfiguration.
+  # ---------------------------------------------------------------------------
+  AudioBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "aru-audio-${AWS::AccountId}-${Environment}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins:
+              - !Ref FrontendOrigin
+            AllowedMethods:
+              - POST
+              - GET
+            AllowedHeaders:
+              - "*"
+            MaxAge: 3000
+
 Outputs:
-  # Los valores son placeholders del esqueleto. Cada tarea de infraestructura
-  # los reemplaza por la referencia al recurso correspondiente sin cambiar el
-  # nombre ni la estructura de los outputs.
+  # Los valores de infraestructura se reemplazan por referencias reales a
+  # medida que se completan las tareas. Los outputs restantes conservan
+  # placeholders hasta su tarea correspondiente.
   ApiBaseUrl:
     Description: URL base del HTTP API (placeholder; se completa en T1.4).
     Value: "pending-t1.4"
@@ -97,8 +317,8 @@ Outputs:
     Value: "pending-t1.1a"
 
   AudioBucketName:
-    Description: Nombre del bucket de audio (placeholder; se completa en T1.3).
-    Value: "pending-t1.3"
+    Description: Nombre del bucket de audio.
+    Value: !Ref AudioBucket
 
   ExportQueueUrl:
     Description: URL de la cola de exportación (placeholder; se completa en T1.6).
