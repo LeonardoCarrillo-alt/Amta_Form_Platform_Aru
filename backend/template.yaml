@@ -39,6 +39,23 @@ Parameters:
     MinValue: 1
     Description: N_máx de cobertura por elemento (DP-3).
 
+  GoogleClientId:
+    Type: String
+    Default: "replace-with-google-client-id"
+    Description: Client ID de Google OAuth. No es un secreto; se sustituye por el valor real al desplegar.
+
+  GoogleClientSecretParameterName:
+    Type: String
+    Default: "/aru/google/client_secret"
+    Description: Ruta del parámetro SSM SecureString con el client secret de Google.
+
+  BudgetNotificationEmail:
+    Type: String
+    Default: "juancarlosguzmantecnico@gmail.com"
+    AllowedPattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    ConstraintDescription: Debe ser un correo válido del equipo.
+    Description: Correo del equipo para las alertas de AWS Budgets (valor confirmado por el responsable del proyecto).
+
 Globals:
   Function:
     Runtime: nodejs26.x
@@ -52,6 +69,118 @@ Globals:
         N_MAX: !Ref NMax
 
 Resources:
+  # ---------------------------------------------------------------------------
+  # T1.1a — Cognito: User Pool, Hosted UI, Google IdP (placeholder) y grupos
+  # (design.md §2.1 y §8.1). El IdP real se configura con T1.1b.
+  # ---------------------------------------------------------------------------
+  AruUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub "aru-${Environment}"
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: false
+
+  AruUserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Sub "aru-${Environment}-${AWS::AccountId}"
+      UserPoolId: !Ref AruUserPool
+
+  AruGoogleIdP:
+    Type: AWS::Cognito::UserPoolIdentityProvider
+    Properties:
+      ProviderName: Google
+      ProviderType: Google
+      UserPoolId: !Ref AruUserPool
+      ProviderDetails:
+        client_id: !Ref GoogleClientId
+        client_secret: "replace-with-google-client-secret"
+        authorize_scopes: "openid email profile"
+
+  AruUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: AruGoogleIdP
+    Properties:
+      UserPoolId: !Ref AruUserPool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows:
+        - code
+      AllowedOAuthScopes:
+        - openid
+        - email
+        - profile
+      CallbackURLs:
+        - !Ref FrontendOrigin
+      LogoutURLs:
+        - !Ref FrontendOrigin
+      SupportedIdentityProviders:
+        - Google
+
+  AdminsGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: Admins
+      UserPoolId: !Ref AruUserPool
+
+  ReviewersGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: Reviewers
+      UserPoolId: !Ref AruUserPool
+
+  CollaboratorsGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: Collaborators
+      UserPoolId: !Ref AruUserPool
+
+  # ---------------------------------------------------------------------------
+  # T1.4 — HTTP API con autorizador JWT y CORS (design.md §2.2)
+  # Todas las rutas del diseño requieren token. La autorización por grupo se
+  # valida dentro de cada Lambda, no en API Gateway.
+  # ---------------------------------------------------------------------------
+  AruHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref FrontendOrigin
+        AllowHeaders:
+          - Authorization
+          - Content-Type
+          - Idempotency-Key
+        AllowMethods:
+          - GET
+          - POST
+          - PUT
+          - DELETE
+        MaxAge: 300
+      Auth:
+        DefaultAuthorizer: AruCognitoAuthorizer
+        Authorizers:
+          AruCognitoAuthorizer:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${AruUserPool}"
+              audience:
+                - !Ref AruUserPoolClient
+
+  # ---------------------------------------------------------------------------
+  # T1.6 — SQS para exportación asíncrona (design.md §2.6)
+  # ---------------------------------------------------------------------------
+  ExportDLQ:
+    Type: AWS::SQS::Queue
+
+  ExportQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      VisibilityTimeout: 1800
+      MessageRetentionPeriod: 86400
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt ExportDLQ.Arn
+        maxReceiveCount: 3
+
   # Función de humo temporal, heredada del template Hello World. Permite
   # validar el runtime nodejs26.x con `sam local invoke` (T0.3). Se eliminará
   # cuando exista la primera función real de Aru; no forma parte de las 10
@@ -302,24 +431,17 @@ Resources:
   BatchCleanupFunction:
     Type: AWS::Serverless::Function
     Properties:
+      FunctionName: !Sub "aru-${Environment}-batch-cleanup"
       CodeUri: ./
       Handler: src/functions/batch-cleanup/handler.handler
       Timeout: 60
+      Role: !GetAtt BatchCleanupFunctionRole.Arn
       Environment:
         Variables:
           TABLE_LOTES: !Ref LotesTable
           TABLE_USUARIOS: !Ref UsuariosTable
           TABLE_ASIGNACIONES: !Ref AsignacionesTable
           TABLE_LEXICO: !Ref LexicoBaseTable
-      Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref LotesTable
-        - DynamoDBCrudPolicy:
-            TableName: !Ref UsuariosTable
-        - DynamoDBCrudPolicy:
-            TableName: !Ref AsignacionesTable
-        - DynamoDBCrudPolicy:
-            TableName: !Ref LexicoBaseTable
     Metadata:
       BuildMethod: esbuild
       BuildProperties:
@@ -329,30 +451,1308 @@ Resources:
         EntryPoints:
           - src/functions/batch-cleanup/handler.ts
 
+  # ---------------------------------------------------------------------------
+  # T1.7 — Retención de logs (7 días) para las 10 funciones del diseño.
+  # Los nombres físicos siguen la convención aru-${Environment}-<función>.
+  # ---------------------------------------------------------------------------
+  MeFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/aru-${Environment}-me"
+      RetentionInDays: 7
+
+  BatchesFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/aru-${Environment}-batches"
+      RetentionInDays: 7
+
+  ResponsesFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/aru-${Environment}-responses"
+      RetentionInDays: 7
+
+  UploadUrlFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/aru-${Environment}-upload-url"
+      RetentionInDays: 7
+
+  LexiconFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/aru-${Environment}-lexicon"
+      RetentionInDays: 7
+
+  ReviewsFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/aru-${Environment}-reviews"
+      RetentionInDays: 7
+
+  MetricsFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/aru-${Environment}-metrics"
+      RetentionInDays: 7
+
+  ExportFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/aru-${Environment}-export"
+      RetentionInDays: 7
+
+  UsersFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/aru-${Environment}-users"
+      RetentionInDays: 7
+
+  BatchCleanupFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/aru-${Environment}-batch-cleanup"
+      RetentionInDays: 7
+
+  AruLambdaLogsPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Permiso mínimo para escribir logs de las Lambdas de Aru.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+            Resource:
+              - !Sub "${MeFunctionLogGroup.Arn}:*"
+              - !Sub "${BatchesFunctionLogGroup.Arn}:*"
+              - !Sub "${ResponsesFunctionLogGroup.Arn}:*"
+              - !Sub "${UploadUrlFunctionLogGroup.Arn}:*"
+              - !Sub "${LexiconFunctionLogGroup.Arn}:*"
+              - !Sub "${ReviewsFunctionLogGroup.Arn}:*"
+              - !Sub "${MetricsFunctionLogGroup.Arn}:*"
+              - !Sub "${ExportFunctionLogGroup.Arn}:*"
+              - !Sub "${UsersFunctionLogGroup.Arn}:*"
+              - !Sub "${BatchCleanupFunctionLogGroup.Arn}:*"
+
+  # ---------------------------------------------------------------------------
+  # T1.5 — Roles IAM de mínimo privilegio (design.md §8.3)
+  # ---------------------------------------------------------------------------
+  MeFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Ref AruLambdaLogsPolicy
+      Policies:
+        - PolicyName: MeFunctionAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                Resource: !GetAtt UsuariosTable.Arn
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !GetAtt LotesTable.Arn
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub "${UsuariosTable.Arn}/index/cognito_sub-index"
+              - Effect: Allow
+                Action: cognito-idp:AdminAddUserToGroup
+                Resource: !GetAtt AruUserPool.Arn
+
+  BatchesFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Ref AruLambdaLogsPolicy
+      Policies:
+        - PolicyName: BatchesFunctionAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource:
+                  - !GetAtt UsuariosTable.Arn
+                  - !GetAtt LotesTable.Arn
+                  - !GetAtt LexicoBaseTable.Arn
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource:
+                  - !GetAtt AsignacionesTable.Arn
+                  - !Sub "${UsuariosTable.Arn}/index/cognito_sub-index"
+                  - !Sub "${LexicoBaseTable.Arn}/index/estado-creado_en-index"
+              - Effect: Allow
+                Action: dynamodb:UpdateItem
+                Resource:
+                  - !GetAtt LotesTable.Arn
+                  - !GetAtt UsuariosTable.Arn
+              - Effect: Allow
+                Action: dynamodb:TransactWriteItems
+                Resource:
+                  - !GetAtt LotesTable.Arn
+                  - !GetAtt UsuariosTable.Arn
+                  - !GetAtt AsignacionesTable.Arn
+                  - !GetAtt LexicoBaseTable.Arn
+
+  ResponsesFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Ref AruLambdaLogsPolicy
+      Policies:
+        - PolicyName: ResponsesFunctionAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource:
+                  - !GetAtt IdempotencyTable.Arn
+                  - !GetAtt LotesTable.Arn
+                  - !GetAtt LexicoBaseTable.Arn
+                  - !GetAtt UsuariosTable.Arn
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub "${UsuariosTable.Arn}/index/cognito_sub-index"
+              - Effect: Allow
+                Action: dynamodb:PutItem
+                Resource:
+                  - !GetAtt IdempotencyTable.Arn
+                  - !GetAtt RespuestasTable.Arn
+              - Effect: Allow
+                Action: dynamodb:UpdateItem
+                Resource:
+                  - !GetAtt LotesTable.Arn
+                  - !GetAtt AsignacionesTable.Arn
+                  - !GetAtt LexicoBaseTable.Arn
+                  - !GetAtt UsuariosTable.Arn
+              - Effect: Allow
+                Action: dynamodb:TransactWriteItems
+                Resource:
+                  - !GetAtt IdempotencyTable.Arn
+                  - !GetAtt RespuestasTable.Arn
+                  - !GetAtt AsignacionesTable.Arn
+                  - !GetAtt LexicoBaseTable.Arn
+                  - !GetAtt LotesTable.Arn
+                  - !GetAtt UsuariosTable.Arn
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${AudioBucket.Arn}/audios/*"
+
+  UploadUrlFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Ref AruLambdaLogsPolicy
+      Policies:
+        - PolicyName: UploadUrlFunctionAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "${AudioBucket.Arn}/audios/*"
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub "${UsuariosTable.Arn}/index/cognito_sub-index"
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !GetAtt LotesTable.Arn
+
+  LexiconFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Ref AruLambdaLogsPolicy
+      Policies:
+        - PolicyName: LexiconFunctionAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:BatchWriteItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                Resource:
+                  - !GetAtt LexicoBaseTable.Arn
+                  - !Sub "${LexicoBaseTable.Arn}/index/estado-creado_en-index"
+
+  ReviewsFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Ref AruLambdaLogsPolicy
+      Policies:
+        - PolicyName: ReviewsFunctionAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !GetAtt UsuariosTable.Arn
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                  - dynamodb:UpdateItem
+                Resource:
+                  - !GetAtt RespuestasTable.Arn
+                  - !Sub "${RespuestasTable.Arn}/index/estado_revision-timestamp-index"
+              - Effect: Allow
+                Action: dynamodb:PutItem
+                Resource: !GetAtt RevisionesTable.Arn
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource:
+                  - !Sub "${RevisionesTable.Arn}/index/respuesta_id-fecha-index"
+                  - !Sub "${RevisionesTable.Arn}/index/revisor_id-fecha-index"
+              - Effect: Allow
+                Action: dynamodb:Scan
+                Resource: !GetAtt RevisionesTable.Arn
+              - Effect: Allow
+                Action: dynamodb:UpdateItem
+                Resource:
+                  - !GetAtt LexicoBaseTable.Arn
+                  - !GetAtt UsuariosTable.Arn
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${AudioBucket.Arn}/audios/*"
+
+  MetricsFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Ref AruLambdaLogsPolicy
+      Policies:
+        - PolicyName: MetricsFunctionAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource:
+                  - !GetAtt RespuestasTable.Arn
+                  - !Sub "${RespuestasTable.Arn}/index/estado_revision-timestamp-index"
+
+  ExportFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Ref AruLambdaLogsPolicy
+      Policies:
+        - PolicyName: ExportFunctionAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource:
+                  - !GetAtt RespuestasTable.Arn
+                  - !Sub "${RespuestasTable.Arn}/index/estado_revision-timestamp-index"
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:AbortMultipartUpload
+                Resource: !Sub "${AudioBucket.Arn}/exports/*"
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${AudioBucket.Arn}/exports/jobs/*"
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt ExportQueue.Arn
+
+  UsersFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Ref AruLambdaLogsPolicy
+      Policies:
+        - PolicyName: UsersFunctionAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource: !Sub "${UsuariosTable.Arn}/index/estado_verificacion-index"
+              - Effect: Allow
+                Action: dynamodb:Scan
+                Resource: !GetAtt UsuariosTable.Arn
+              - Effect: Allow
+                Action: dynamodb:UpdateItem
+                Resource: !GetAtt UsuariosTable.Arn
+
+  BatchCleanupFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Ref AruLambdaLogsPolicy
+      Policies:
+        - PolicyName: BatchCleanupFunctionAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:Query
+                Resource:
+                  - !GetAtt LotesTable.Arn
+                  - !Sub "${LotesTable.Arn}/index/estado-ultima_actividad-index"
+              - Effect: Allow
+                Action: dynamodb:UpdateItem
+                Resource:
+                  - !GetAtt LotesTable.Arn
+                  - !GetAtt UsuariosTable.Arn
+              - Effect: Allow
+                Action: dynamodb:TransactWriteItems
+                Resource:
+                  - !GetAtt AsignacionesTable.Arn
+                  - !GetAtt LexicoBaseTable.Arn
+
+  # ---------------------------------------------------------------------------
+  # Funciones HTTP ya implementadas y cableadas a AruHttpApi (T1.4/T1.5).
+  # Las rutas de las funciones aún no implementadas no se declaran para no
+  # dejar integraciones rotas; ver notas de T1.4 en specs/audit.md §11.
+  # ---------------------------------------------------------------------------
+  BatchesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "aru-${Environment}-batches"
+      CodeUri: ./
+      Handler: src/functions/batches/handler.handler
+      Role: !GetAtt BatchesFunctionRole.Arn
+      Environment:
+        Variables:
+          TABLE_LEXICO: !Ref LexicoBaseTable
+          TABLE_USUARIOS: !Ref UsuariosTable
+          TABLE_LOTES: !Ref LotesTable
+          TABLE_ASIGNACIONES: !Ref AsignacionesTable
+      Events:
+        PostBatches:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /batches
+            Method: POST
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+        GetCurrentBatch:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /batches/current
+            Method: GET
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2022"
+        Sourcemap: true
+        EntryPoints:
+          - src/functions/batches/handler.ts
+
+  ResponsesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "aru-${Environment}-responses"
+      CodeUri: ./
+      Handler: src/functions/responses/handler.handler
+      Role: !GetAtt ResponsesFunctionRole.Arn
+      Environment:
+        Variables:
+          TABLE_IDEMPOTENCY: !Ref IdempotencyTable
+          TABLE_RESPUESTAS: !Ref RespuestasTable
+          TABLE_ASIGNACIONES: !Ref AsignacionesTable
+          TABLE_LEXICO: !Ref LexicoBaseTable
+          TABLE_LOTES: !Ref LotesTable
+          TABLE_USUARIOS: !Ref UsuariosTable
+          AUDIO_BUCKET_NAME: !Ref AudioBucket
+      Events:
+        PostResponses:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /responses
+            Method: POST
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2022"
+        Sourcemap: true
+        EntryPoints:
+          - src/functions/responses/handler.ts
+
+  MeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "aru-${Environment}-me"
+      CodeUri: ./
+      Handler: src/functions/me/handler.handler
+      Role: !GetAtt MeFunctionRole.Arn
+      Environment:
+        Variables:
+          TABLE_USUARIOS: !Ref UsuariosTable
+          TABLE_LOTES: !Ref LotesTable
+          USER_POOL_ID: !Ref AruUserPool
+      Events:
+        GetMe:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /me
+            Method: GET
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+        PostConsent:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /consent
+            Method: POST
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+        PutProfile:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /me/profile
+            Method: PUT
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2022"
+        Sourcemap: true
+        EntryPoints:
+          - src/functions/me/handler.ts
+
+  UploadUrlFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "aru-${Environment}-upload-url"
+      CodeUri: ./
+      Handler: src/functions/upload-url/handler.handler
+      Role: !GetAtt UploadUrlFunctionRole.Arn
+      Environment:
+        Variables:
+          TABLE_USUARIOS: !Ref UsuariosTable
+          TABLE_LOTES: !Ref LotesTable
+      Events:
+        PostAudioUploadUrl:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /audio-upload-url
+            Method: POST
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2022"
+        Sourcemap: true
+        EntryPoints:
+          - src/functions/upload-url/handler.ts
+
+  LexiconFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "aru-${Environment}-lexicon"
+      CodeUri: ./
+      Handler: src/functions/lexicon/handler.handler
+      Timeout: 30
+      Role: !GetAtt LexiconFunctionRole.Arn
+      Environment:
+        Variables:
+          TABLE_LEXICO: !Ref LexicoBaseTable
+      Events:
+        GetLexicon:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /admin/lexicon
+            Method: GET
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+        PostLexicon:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /admin/lexicon
+            Method: POST
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+        PostLexiconImport:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /admin/lexicon/import
+            Method: POST
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+        PutLexiconEstado:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /admin/lexicon/{palabra_id}
+            Method: PUT
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2022"
+        Sourcemap: true
+        EntryPoints:
+          - src/functions/lexicon/handler.ts
+
+  ReviewsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "aru-${Environment}-reviews"
+      CodeUri: ./
+      Handler: src/functions/reviews/handler.handler
+      Role: !GetAtt ReviewsFunctionRole.Arn
+      Environment:
+        Variables:
+          TABLE_RESPUESTAS: !Ref RespuestasTable
+          TABLE_REVISIONES: !Ref RevisionesTable
+          TABLE_LEXICO: !Ref LexicoBaseTable
+          TABLE_USUARIOS: !Ref UsuariosTable
+          AUDIO_BUCKET_NAME: !Ref AudioBucket
+      Events:
+        GetReviewNext:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /review/next
+            Method: GET
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+        PostReviewReserve:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /reviews/{respuesta_id}/reserve
+            Method: POST
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+        PostReview:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /reviews
+            Method: POST
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+        GetReviews:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /reviews
+            Method: GET
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2022"
+        Sourcemap: true
+        EntryPoints:
+          - src/functions/reviews/handler.ts
+
+  MetricsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "aru-${Environment}-metrics"
+      CodeUri: ./
+      Handler: src/functions/metrics/handler.handler
+      Role: !GetAtt MetricsFunctionRole.Arn
+      Environment:
+        Variables:
+          TABLE_RESPUESTAS: !Ref RespuestasTable
+      Events:
+        GetMetrics:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /admin/metrics
+            Method: GET
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2022"
+        Sourcemap: true
+        EntryPoints:
+          - src/functions/metrics/handler.ts
+
+  ExportFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "aru-${Environment}-export"
+      CodeUri: ./
+      Handler: src/functions/export/handler.handler
+      Timeout: 300
+      Role: !GetAtt ExportFunctionRole.Arn
+      Environment:
+        Variables:
+          TABLE_RESPUESTAS: !Ref RespuestasTable
+          AUDIO_BUCKET_NAME: !Ref AudioBucket
+          EXPORT_QUEUE_URL: !Ref ExportQueue
+      Events:
+        PostExport:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /admin/export
+            Method: POST
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+        GetExportJob:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /admin/export/{job_id}
+            Method: GET
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+        ExportQueueEvent:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt ExportQueue.Arn
+            BatchSize: 10
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2022"
+        Sourcemap: true
+        EntryPoints:
+          - src/functions/export/handler.ts
+
+  UsersFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "aru-${Environment}-users"
+      CodeUri: ./
+      Handler: src/functions/users/handler.handler
+      Role: !GetAtt UsersFunctionRole.Arn
+      Environment:
+        Variables:
+          TABLE_USUARIOS: !Ref UsuariosTable
+      Events:
+        GetUsers:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /admin/users
+            Method: GET
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+        PutUser:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /admin/users/{user_id}
+            Method: PUT
+            Auth:
+              Authorizer: AruCognitoAuthorizer
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2022"
+        Sourcemap: true
+        EntryPoints:
+          - src/functions/users/handler.ts
+
+  # ---------------------------------------------------------------------------
+  # T1.7 — Alarmas para las funciones ya definidas y para el HTTP API.
+  # Las alarmas de las funciones pendientes y la de duración de ExportFunction
+  # se añadirán cuando existan esas funciones.
+  # ---------------------------------------------------------------------------
+  BatchesFunctionErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Tasa de errores de BatchesFunction mayor al 5 % en 5 min.
+      Metrics:
+        - Id: errors
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref BatchesFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: invocations
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Invocations
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref BatchesFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: error_rate
+          Expression: "(errors / invocations) * 100"
+          Label: ErrorRatePercent
+          ReturnData: true
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  ResponsesFunctionErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Tasa de errores de ResponsesFunction mayor al 5 % en 5 min.
+      Metrics:
+        - Id: errors
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref ResponsesFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: invocations
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Invocations
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref ResponsesFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: error_rate
+          Expression: "(errors / invocations) * 100"
+          Label: ErrorRatePercent
+          ReturnData: true
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  BatchCleanupFunctionErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Tasa de errores de BatchCleanupFunction mayor al 5 % en 5 min.
+      Metrics:
+        - Id: errors
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref BatchCleanupFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: invocations
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Invocations
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref BatchCleanupFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: error_rate
+          Expression: "(errors / invocations) * 100"
+          Label: ErrorRatePercent
+          ReturnData: true
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  MeFunctionErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Tasa de errores de MeFunction mayor al 5 % en 5 min.
+      Metrics:
+        - Id: errors
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref MeFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: invocations
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Invocations
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref MeFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: error_rate
+          Expression: "(errors / invocations) * 100"
+          Label: ErrorRatePercent
+          ReturnData: true
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  UploadUrlFunctionErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Tasa de errores de UploadUrlFunction mayor al 5 % en 5 min.
+      Metrics:
+        - Id: errors
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref UploadUrlFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: invocations
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Invocations
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref UploadUrlFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: error_rate
+          Expression: "(errors / invocations) * 100"
+          Label: ErrorRatePercent
+          ReturnData: true
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  LexiconFunctionErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Tasa de errores de LexiconFunction mayor al 5 % en 5 min.
+      Metrics:
+        - Id: errors
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref LexiconFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: invocations
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Invocations
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref LexiconFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: error_rate
+          Expression: "(errors / invocations) * 100"
+          Label: ErrorRatePercent
+          ReturnData: true
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  ReviewsFunctionErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Tasa de errores de ReviewsFunction mayor al 5 % en 5 min.
+      Metrics:
+        - Id: errors
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref ReviewsFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: invocations
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Invocations
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref ReviewsFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: error_rate
+          Expression: "(errors / invocations) * 100"
+          Label: ErrorRatePercent
+          ReturnData: true
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  MetricsFunctionErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Tasa de errores de MetricsFunction mayor al 5 % en 5 min.
+      Metrics:
+        - Id: errors
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref MetricsFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: invocations
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Invocations
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref MetricsFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: error_rate
+          Expression: "(errors / invocations) * 100"
+          Label: ErrorRatePercent
+          ReturnData: true
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  ExportFunctionErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Tasa de errores de ExportFunction mayor al 5 % en 5 min.
+      Metrics:
+        - Id: errors
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref ExportFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: invocations
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Invocations
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref ExportFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: error_rate
+          Expression: "(errors / invocations) * 100"
+          Label: ErrorRatePercent
+          ReturnData: true
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  ExportFunctionDurationAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: ExportFunction supera 240 s de duración.
+      Namespace: AWS/Lambda
+      MetricName: Duration
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref ExportFunction
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 240000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  UsersFunctionErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Tasa de errores de UsersFunction mayor al 5 % en 5 min.
+      Metrics:
+        - Id: errors
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Errors
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref UsersFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: invocations
+          MetricStat:
+            Metric:
+              Namespace: AWS/Lambda
+              MetricName: Invocations
+              Dimensions:
+                - Name: FunctionName
+                  Value: !Ref UsersFunction
+            Period: 300
+            Stat: Sum
+            Unit: Count
+          ReturnData: false
+        - Id: error_rate
+          Expression: "(errors / invocations) * 100"
+          Label: ErrorRatePercent
+          ReturnData: true
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  AruHttpApi5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Errores 5XX del HTTP API de Aru.
+      Namespace: AWS/ApiGateway
+      MetricName: 5XXError
+      Dimensions:
+        - Name: ApiId
+          Value: !Ref AruHttpApi
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  # ---------------------------------------------------------------------------
+  # T1.7 — AWS Budgets: alertas absolutas mensuales a USD 15 y USD 19.
+  # El correo es obligatorio por parámetro; no se almacena un valor real.
+  # ---------------------------------------------------------------------------
+  AruMonthlyBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub "aru-${Environment}-monthly"
+        BudgetType: MONTHLY
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: 20
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 15
+            ThresholdType: ABSOLUTE_VALUE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetNotificationEmail
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 19
+            ThresholdType: ABSOLUTE_VALUE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetNotificationEmail
+
+  # ---------------------------------------------------------------------------
+  # T1.7 — EventBridge: limpieza horaria de lotes (design.md §8.1)
+  # ---------------------------------------------------------------------------
+  BatchCleanupRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: Invoca BatchCleanupFunction cada hora.
+      ScheduleExpression: rate(1 hour)
+      State: ENABLED
+      Targets:
+        - Arn: !GetAtt BatchCleanupFunction.Arn
+          Id: BatchCleanupFunctionTarget
+
+  BatchCleanupRulePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref BatchCleanupFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt BatchCleanupRule.Arn
+
 Outputs:
   # Los valores de infraestructura se reemplazan por referencias reales a
   # medida que se completan las tareas. Los outputs restantes conservan
   # placeholders hasta su tarea correspondiente.
   ApiBaseUrl:
-    Description: URL base del HTTP API (placeholder; se completa en T1.4).
-    Value: "pending-t1.4"
+    Description: URL base del HTTP API.
+    Value: !Sub "https://${AruHttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}"
 
   UserPoolId:
-    Description: ID del User Pool de Cognito (placeholder; se completa en T1.1a).
-    Value: "pending-t1.1a"
+    Description: ID del User Pool de Cognito.
+    Value: !Ref AruUserPool
 
   UserPoolClientId:
-    Description: Client ID del User Pool (placeholder; se completa en T1.1a).
-    Value: "pending-t1.1a"
+    Description: Client ID del User Pool.
+    Value: !Ref AruUserPoolClient
 
   CognitoHostedUIDomain:
-    Description: Dominio del Hosted UI (placeholder; se completa en T1.1a).
-    Value: "pending-t1.1a"
+    Description: Dominio del Hosted UI de Cognito.
+    Value: !Sub "${AruUserPoolDomain}.auth.${AWS::Region}.amazoncognito.com"
 
   AudioBucketName:
     Description: Nombre del bucket de audio.
     Value: !Ref AudioBucket
 
   ExportQueueUrl:
-    Description: URL de la cola de exportación (placeholder; se completa en T1.6).
-    Value: "pending-t1.6"
+    Description: URL de la cola de exportación.
+    Value: !Ref ExportQueue

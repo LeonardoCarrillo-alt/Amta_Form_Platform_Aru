@@ -212,6 +212,8 @@ export interface RevisionItem {
   fecha: IsoDateString;
   /** Desnormalizado de Respuestas.categoria para filtros del historial. */
   categoria?: string;
+  /** Desnormalizado de Respuestas.texto_es para búsqueda por frase. */
+  texto_es?: string;
 }
 
 // ---------------------------------------------------------------------------

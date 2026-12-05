@@ -70,11 +70,13 @@ El frontend usa variables `VITE_*`. El archivo `.env.local` no se commitea.
    | `VITE_COGNITO_HOSTED_UI_DOMAIN` | `CognitoHostedUIDomain` |
    | `VITE_USE_MOCK_API` | `true` para usar la API simulada |
 
-3. Cuando el script de T1.8 esté disponible, se puede generar el archivo directamente desde los outputs:
+3. También se puede generar el archivo directamente desde los outputs del stack con `scripts/load-env.sh`. El script solo imprime el contenido en stdout y no sobrescribe archivos por sí mismo:
 
    ```bash
    ./scripts/load-env.sh aru-dev > plataforma_Amta/frontend/.env.local
    ```
+
+   Requiere AWS CLI y permisos de solo lectura sobre CloudFormation. Si el stack no existe, falta un output o fallan las credenciales, el script termina con error y no imprime contenido parcial.
 
 Mientras no haya backend desplegado, el frontend usa la API simulada si falta `VITE_API_BASE_URL` o si `VITE_USE_MOCK_API=true`.
 

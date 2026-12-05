@@ -279,7 +279,7 @@ repository.ts    ← acceso a DynamoDB y S3
 
 **PK:** `user_id` (S, UUID seudónimo = Speaker_UUID)
 
-**Acceso IAM:** `me`, `batches` (GetItem para `estado_cuenta`), `responses` (GetItem para `variante_dialectal`), `reviews`, `users`, `export`. Ver §8.3.
+**Acceso IAM:** `me`, `batches` (GetItem para `estado_cuenta`), `responses` (GetItem para `variante_dialectal`), `upload-url` (solo lectura: `Query` en el GSI `cognito_sub-index` para resolver el Speaker_UUID), `reviews`, `users`, `export`. Ver §8.3.
 
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
@@ -1110,7 +1110,7 @@ backend/
 | `MeFunction` | GetItem/PutItem/UpdateItem en Usuarios; Query en GSI cognito_sub-index | — |
 | `BatchesFunction` | GetItem en Usuarios (estado_cuenta); Query en Asignaciones (PK user_id); PutItem en Lotes; PutItem en Asignaciones; Query+UpdateItem en Lexico_Base; UpdateItem en Usuarios (active_batch_id); TransactWriteItems | — |
 | `ResponsesFunction` | PutItem en Idempotency (dentro de TransactWriteItems); PutItem en Respuestas (dentro de TransactWriteItems); UpdateItem en Lotes; UpdateItem en Asignaciones; UpdateItem en Usuarios; UpdateItem en Lexico_Base; GetItem en Usuarios (variante_dialectal, orden_verificacion_ciclo); PutItem en Revisiones (solo si DP-8 aprobado, dentro de TransactWriteItems); TransactWriteItems | s3:GetObject en `audios/*` (HeadObject) |
-| `UploadUrlFunction` | — | s3:PutObject en `audios/*` (para firmar la presigned POST) |
+| `UploadUrlFunction` | `Query` en Usuarios (GSI `cognito_sub-index`) y `GetItem` en Lotes | s3:PutObject en `audios/*` (para firmar la presigned POST) |
 | `LexiconFunction` | PutItem/BatchWriteItem/UpdateItem/Query en Lexico_Base | — |
 | `ReviewsFunction` | Query+UpdateItem en Respuestas; PutItem en Revisiones; Query en Revisiones (GSI); UpdateItem en Lexico_Base; UpdateItem en Usuarios; GetItem en Usuarios | s3:GetObject en `audios/*` (presigned GET) |
 | `MetricsFunction` | Query en Respuestas (GSI estado_revision-timestamp-index) | — |
@@ -1119,6 +1119,8 @@ backend/
 | `BatchCleanupFunction` | Query en Lotes (GSI estado-ultima_actividad-index); UpdateItem en Lotes; UpdateItem en Asignaciones; UpdateItem en Lexico_Base; UpdateItem en Usuarios (active_batch_id) | — |
 
 **MeFunction** también necesita: `cognito-idp:AdminAddUserToGroup` en el User Pool.
+
+> **Modificación autorizada (T1.5):** el responsable del proyecto autorizó conceder a `UploadUrlFunction` únicamente las lecturas DynamoDB necesarias para sus validaciones de §4.3: `Query` sobre el GSI `cognito_sub-index` de `Usuarios` y `GetItem` sobre `Lotes`. No se conceden escrituras, `Scan` ni acceso a `Lexico_Base`, porque el código no los requiere.
 
 **Secreto Google OAuth:** en SSM Parameter Store como SecureString `/aru/google/client_secret`. El script `scripts/configure-google-idp.sh` lo lee y configura el IdP con `aws cognito-idp update-identity-provider` (si el IdP ya fue creado por CloudFormation con placeholder) o `aws cognito-idp create-identity-provider` (si no existe todavía). El script verifica primero la existencia del recurso para elegir la operación correcta. Nunca almacena el secreto en texto plano ni en logs.
 
@@ -1171,7 +1173,7 @@ parameter_overrides = "Environment=prod BatchExpiryHours=72 AudioPresignedTtl=90
 | Autorización | Cada Lambda verifica grupo en `cognito:groups`. El frontend solo refuerza visualmente. |
 | Asignación de grupos | Solo `me` puede asignar `Collaborators` vía `AdminAddUserToGroup`. Los grupos superiores se asignan manualmente. |
 | Bucket S3 | Block Public Access. Presigned POST con `content-length-range` máx 10 MB. Presigned GET con TTL ≤ 15 min (auditoría) o 1 h (exportación). |
-| Tabla Usuarios | IAM: acceso restringido a `me`, `batches` (GetItem), `responses` (GetItem), `reviews`, `users`, `export`. |
+| Tabla Usuarios | IAM: acceso restringido a `me`, `batches` (GetItem), `responses` (GetItem), `upload-url` (Query en GSI `cognito_sub-index`, solo lectura), `reviews`, `users`, `export`. |
 | Validación del audio | `HeadObject` en `responses` antes de guardar. La clave S3 incluye `speaker_uuid` del token. |
 | Idempotencia | `PutItem` condicional atómico. Sin ventana de race entre Query y PutItem. |
 | Reserva de auditoría | `en_revision_por` y condición `estado_revision = "pendiente"` en el `UpdateItem` de reserva. |
