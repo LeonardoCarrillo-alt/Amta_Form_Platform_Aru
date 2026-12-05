@@ -365,6 +365,52 @@ Resources:
         EntryPoints:
           - src/functions/upload-url/handler.ts
 
+  # T2.4 — banco de palabras y frases. Timeout ampliado para importar Excel.
+  # La ruta HTTP se cablea en T1.4.
+  LexiconFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/functions/lexicon/handler.handler
+      Timeout: 30
+      MemorySize: 512
+      Environment:
+        Variables:
+          TABLE_LEXICO: !Ref LexicoBaseTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref LexicoBaseTable
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2022"
+        Sourcemap: true
+        EntryPoints:
+          - src/functions/lexicon/handler.ts
+
+  # T2.5 — gestión de colaboradores. La ruta HTTP se cablea en T1.4.
+  UsersFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/functions/users/handler.handler
+      Timeout: 10
+      Environment:
+        Variables:
+          TABLE_USUARIOS: !Ref UsuariosTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsuariosTable
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: "es2022"
+        Sourcemap: true
+        EntryPoints:
+          - src/functions/users/handler.ts
+
 Outputs:
   # Los valores de infraestructura se reemplazan por referencias reales a
   # medida que se completan las tareas. Los outputs restantes conservan
