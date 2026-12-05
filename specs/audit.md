@@ -176,7 +176,7 @@ Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarroll
 - **Descripción:** la primera versión de v1.4 afirmaba incorrectamente que Node.js 26 no existe en diciembre de 2026. Node.js 26 fue lanzado en mayo de 2026 y entró en LTS en octubre de 2026. AWS Lambda documenta el runtime `nodejs26.x`.
 - **Corrección:** se restauró `nodejs26.x` como runtime propuesto en todos los documentos. El repositorio actualmente usa `nodejs22.x` y deberá actualizarse.
 - **Estado:** `Corregido documentalmente`
-- **Riesgo residual:** La disponibilidad real de `nodejs26.x` en AWS Lambda us-east-2 y la compatibilidad de las herramientas de build (esbuild, ts-jest, `@types/node`) deben verificarse en T0.3 antes de cualquier código.
+- **Riesgo residual:** La disponibilidad real de `nodejs26.x` en AWS Lambda us-east-1 y la compatibilidad de las herramientas de build (esbuild, ts-jest, `@types/node`) deben verificarse en T0.3 antes de cualquier código.
 - **Responsable de validación:** SC + LC
 
 ---
@@ -376,7 +376,7 @@ Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarroll
 
 | ID | Validación | Responsable | Tarea |
 |----|-----------|-------------|-------|
-| VT-1 | `nodejs26.x` disponible en AWS Lambda us-east-2 y compatible con esbuild, ts-jest y `@types/node` | SC + LC | T0.3 — validado en local; falta confirmar en AWS al desplegar |
+| VT-1 | `nodejs26.x` disponible en AWS Lambda us-east-1 y compatible con esbuild, ts-jest y `@types/node` | SC + LC | T0.3 — validado en local; falta confirmar en AWS al desplegar |
 | VT-2 | TransactWriteItems para lotes ≤ 49: verificar que 2+2×49=100 acciones no excede el límite y que el agregado de 4 MB se respeta | LC | T3.1 |
 | VT-3 | Bloqueo atómico por usuario (`active_batch_id`): dos peticiones paralelas del mismo usuario no crean dos lotes activos | LC | T3.1 (test de concurrencia) |
 | VT-4 | Presigned POST (`CreatePresignedPost`) funciona desde Chrome Android y Safari iOS sin errores CORS | JB + SC | T3.6 |
@@ -493,7 +493,7 @@ Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarroll
 
 | ID | Validación | Estado |
 |----|-----------|--------|
-| VT-1 | `nodejs26.x` disponible en Lambda us-east-2 y compatible con esbuild/ts-jest | `Validado en local` (T0.3): `sam validate --lint`, `sam build` y `sam local invoke` con `public.ecr.aws/lambda/nodejs:26-rapid-x86_64`. La disponibilidad en la cuenta/región real se confirma en el primer despliegue (no realizado). |
+| VT-1 | `nodejs26.x` disponible en Lambda us-east-1 y compatible con esbuild/ts-jest | `Validado en local` (T0.3): `sam validate --lint`, `sam build` y `sam local invoke` con `public.ecr.aws/lambda/nodejs:26-rapid-x86_64`. La disponibilidad en la cuenta/región real se confirma en el primer despliegue (no realizado). |
 | VT-2 | TransactWriteItems ≤ 100 acciones y ≤ 4 MB para lotes de 49 | `Pendiente de validación técnica` (T3.1) |
 | VT-3 | Bloqueo atómico por usuario: dos peticiones paralelas → un solo lote | `Pendiente de validación técnica` (T3.1) |
 | VT-4 | Presigned POST funciona desde Chrome Android y Safari iOS | `Pendiente de validación técnica` (T3.6) |
@@ -563,8 +563,12 @@ Esta sección registra las decisiones técnicas, implementaciones y evidencias d
 | T6.1 | `backend/src/functions/metrics/{handler,service}.ts`: tres Queries por estado, agregados, ventana deslizante de 24 h y métricas explícitas de pendientes. | 1 prueba unitaria con datos conocidos. |
 | T6.2 | `backend/src/functions/export/{handler,service}.ts`: POST crea job en S3 y encola SQS; GET genera nueva presigned URL; procesamiento SQS con multipart, checkpoint, continuación y DLQ. | 2 pruebas unitarias (creación y URL regenerada). Procesamiento masivo y reanudación real requieren prueba con S3/SQS locales o despliegue. |
 | Integración | Las 10 Lambdas del diseño tienen rol explícito, variables `TABLE_*`, bucket/queue cuando aplica, y eventos HTTP o SQS. `ExportQueueEvent` conecta `ExportQueue` con `ExportFunction`; `BatchCleanupRule` conecta EventBridge con `BatchCleanupFunction`. | `sam validate --lint`, `sam build`, `npm run typecheck`, `npm test` (117 pruebas) y revisión estructural de referencias. |
+| Región us-east-1 | **Implementado y preparado para despliegue.** Se actualizaron `backend/samconfig.toml` (dev y prod), `scripts/configure-google-idp.sh`, `scripts/load-env.sh`, `backend/events/batch-cleanup.json`, `design.md`, `requirements.md`, `tasks.md`, `audit.md` y `PRD.md`. El PRD original `PRD_Aru_Amta.docx.md` se dejó intacto por ser documento histórico. | `sam validate --lint --region us-east-1`, `sam build --region us-east-1`, `npm run typecheck`, `npm test` (117 pruebas), `git diff --check` y `bash -n` de scripts pasan. |
+| Google OAuth | **Preparado, pendiente de credenciales externas.** `configure-google-idp.sh` usa `us-east-1`, lee `GoogleClientId` del stack y el secreto desde SSM `SecureString`. El README documenta el comando de `aws ssm put-parameter` sin imprimir el secreto. Callback/logout de desarrollo usan `http://localhost:5173`; producción conserva `https://<amplify-domain>` como placeholder. | Requiere Client ID real, secreto en SSM, dominio de Amplify y confirmación del callback. |
+| Auditoría de recursos | **Preparado para despliegue.** Template con 7 tablas, 1 bucket, Cognito completo, 10 Lambdas de Aru + HelloWorld temporal, 10 roles, 20 rutas HTTP, 2 colas SQS, 1 regla EventBridge, 12 alarmas CloudWatch y 1 Budget. | Conteo estructural verificado. |
+| HelloWorldFunction | Se revisaron sus dependencias: solo su evento `/hello`, su API implícita y su rol automático; ningún recurso de Aru depende de ella. Puede retirarse antes de producción, pero no se eliminó porque falta confirmación explícita. | Pendiente de decisión de retiro; no bloquea un despliegue dev. |
 
-**Consecuencia para tareas siguientes:** la infraestructura y las 10 Lambdas están definidas localmente. Los bloqueos de IAM de `UploadUrlFunction` y del correo de Budgets están resueltos por decisión del responsable del proyecto. Quedan pendientes las credenciales OAuth/SSM, el callback definitivo de Amplify y la validación en AWS de Cognito, API Gateway/JWT, S3 presigned POST, SQS/exportación, alarmas y notificaciones de Budgets. No se ha desplegado nada.
+**Consecuencia para tareas siguientes:** la infraestructura está preparada para `us-east-1`. Los bloqueos de IAM de `UploadUrlFunction` y del correo de Budgets están resueltos. Quedan pendientes las credenciales reales de Google, el secreto en SSM, el dominio/callback de Amplify para producción y toda la validación real en AWS (Cognito, JWT/CORS, presigned POST, SQS/exportación, alarmas, Budgets y runtime `nodejs26.x` en la cuenta). No se ha desplegado nada.
 
 ---
 

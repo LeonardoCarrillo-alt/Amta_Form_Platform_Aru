@@ -11,7 +11,7 @@
 
 set -euo pipefail
 
-readonly DEFAULT_REGION="us-east-2"
+readonly DEFAULT_REGION="us-east-1"
 readonly PROVIDER_NAME="Google"
 readonly SCOPES="openid email profile"
 
@@ -20,7 +20,7 @@ usage() {
 Uso: ./scripts/configure-google-idp.sh <stack-name> [region]
 
   stack-name  Stack SAM desplegado (por ejemplo, aru-dev).
-  region      Región AWS (por defecto: us-east-2).
+  region      Región AWS (por defecto: us-east-1).
 
 El client ID se lee del parámetro GoogleClientId del stack. El client secret
 se lee del parámetro SSM indicado por GoogleClientSecretParameterName

@@ -2,7 +2,7 @@
 
 **Versión:** 1.4  
 **Basado en:** `PRD.md` v1.4 · `specs/requirements.md` v1.4 · `specs/design.md` v1.4  
-**Estado:** T0.1–T0.5, T1.1a, T1.1b, T1.2, T1.4, T1.6, T1.7, T1.8, T2.1–T2.5, T3.1–T3.3, T4.1, T6.1 y T6.2 implementadas y validadas localmente. T1.3 y las nuevas funcionalidades se encuentran implementadas, pendientes de despliegue para su validación end-to-end. Los bloqueos relacionados con los permisos IAM de UploadUrlFunction y el envío de correos de AWS Budgets fueron resueltos mediante decisiones del responsable del proyecto. Evidencia y detalle de los avances en specs/audit.md, sección 11.
+**Estado:** T0.1–T0.5, T1.1a, T1.1b, T1.2, T1.4, T1.6, T1.7, T1.8, T2.1–T2.5, T3.1–T3.3, T4.1, T6.1 y T6.2 implementadas y validadas localmente. T1.3 y las nuevas funcionalidades se encuentran implementadas, pendientes de despliegue para su validación end-to-end. Los bloqueos relacionados con los permisos IAM de UploadUrlFunction y el envío de correos de AWS Budgets fueron resueltos mediante decisiones del responsable del proyecto. **Región de despliegue: `us-east-1` (Norte de Virginia).** Evidencia y detalle de los avances en specs/audit.md, sección 11.
 
 **Equipo:**
 - **SC** — Sebastián Chacón: infraestructura AWS, SAM, Cognito, IAM, S3, CI/CD, monitoreo, costos, despliegue.
@@ -114,7 +114,7 @@
 
 **Criterios de aceptación:**
 - `sam validate --lint` retorna 0 errores.
-- `stack_name = "aru-dev"` (entorno de desarrollo), `region = "us-east-2"`.
+- `stack_name = "aru-dev"` (entorno de desarrollo), `region = "us-east-1"`.
 - `parameter_overrides` incluye `Environment=dev`, `BatchExpiryHours`, `AudioPresignedTtl`, `FrontendOrigin`.
 - El perfil de producción (`aru-prod`) queda separado en la sección `[prod.deploy.parameters]`.
 
@@ -138,7 +138,7 @@ La tarea incluye:
 1. Reemplazar `backend/template.yaml` con el esqueleto Aru v1.4: `Transform: AWS::Serverless-2016-10-31`, descripción, `Globals`, `Parameters` (Environment, BatchExpiryHours, AudioPresignedTtl, FrontendOrigin, NMax), `Outputs` (ApiBaseUrl, UserPoolId, UserPoolClientId, CognitoHostedUIDomain, AudioBucketName, ExportQueueUrl).
 2. El esqueleto no incluye todavía los 10 Lambdas completos. Incluye la estructura de los recursos y los placeholders necesarios para que LC pueda añadir las funciones sin modificar la estructura de Outputs ni parámetros.
 3. Crear la estructura de carpetas `backend/src/functions/` y `backend/src/lib/` vacías (sin código).
-4. Actualizar `backend/samconfig.toml` con `stack_name = "aru-dev"` para el entorno de desarrollo, `region = "us-east-2"`. El perfil de producción (`aru-prod`) se configura por separado en la sección `[prod.deploy.parameters]`.
+4. Actualizar `backend/samconfig.toml` con `stack_name = "aru-dev"` para el entorno de desarrollo, `region = "us-east-1"`. El perfil de producción (`aru-prod`) se configura por separado en la sección `[prod.deploy.parameters]`.
 5. Ejecutar `sam validate --lint` sobre el esqueleto vacío y confirmar que pasa.
 
 **Criterios de aceptación:**
@@ -916,7 +916,7 @@ La tarea incluye:
 - Gasto en Budgets < USD 15.
 - El archivo exportado verificado manualmente no contiene PII.
 
-**DoD:** Smoke test documentado en `README.md`; stack desplegado en us-east-2.
+**DoD:** Smoke test documentado en `README.md`; stack desplegado en us-east-1.
 
 ---
 

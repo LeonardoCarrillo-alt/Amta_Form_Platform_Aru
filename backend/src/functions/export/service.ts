@@ -16,6 +16,7 @@ import {
 import { SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { ValidationError } from '../../lib/errors';
 import { nowIso, query, table, type DocumentClient } from '../../lib/dynamo';
+import { isLocalMode, LOCALSTACK_ENDPOINT } from '../../lib/local';
 import { createAudioDownloadUrl } from '../../lib/s3';
 import type { RespuestaItem } from '../../lib/types';
 
@@ -57,10 +58,20 @@ export interface ExportDeps {
 export const EXPORT_PRESIGN_TTL_SECONDS = 3600;
 export const MAX_RECORDS_PER_INVOCATION = 10_000;
 
+const localEndpoint = isLocalMode() ? LOCALSTACK_ENDPOINT : undefined;
+const s3Endpoint = process.env.S3_ENDPOINT || localEndpoint;
+const sqsEndpoint = process.env.SQS_ENDPOINT || localEndpoint;
 const s3Default = new S3Client(
-  process.env.S3_ENDPOINT ? { endpoint: process.env.S3_ENDPOINT } : {},
+  s3Endpoint
+    ? {
+        endpoint: s3Endpoint,
+        forcePathStyle: true,
+        requestChecksumCalculation: 'WHEN_REQUIRED',
+        responseChecksumValidation: 'WHEN_REQUIRED',
+      }
+    : {},
 );
-const sqsDefault = new SQSClient({});
+const sqsDefault = new SQSClient(sqsEndpoint ? { endpoint: sqsEndpoint } : {});
 
 function bucketName(): string {
   const bucket = process.env.AUDIO_BUCKET_NAME;

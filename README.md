@@ -50,6 +50,130 @@ sam local start-api
 
 Abrir `http://127.0.0.1:3000/hello` en el navegador. La respuesta esperada es un JSON con el mensaje `hello world`. Esta prueba verifica la función de humo y el runtime del esqueleto SAM; las rutas reales de Aru se añaden en las siguientes tareas.
 
+## Entorno local completo · DynamoDB Local + LocalStack
+
+Esta modalidad permite ejecutar frontend + API + persistencia local sin desplegar recursos AWS.
+
+### Requisitos
+
+- Docker y Docker Compose.
+- Node.js 26.x y npm.
+- AWS SAM CLI.
+- AWS CLI v2 (solo para los scripts locales).
+- Python 3 (usado por los helpers de exportación).
+
+### Inicio desde cero
+
+```bash
+# 1. Levanta DynamoDB Local + LocalStack, crea tablas, bucket, colas y datos semilla
+scripts/local/start-services.sh
+
+# 2. Terminal 2: API con SAM Local
+scripts/local/run-backend.sh
+
+# 3. Terminal 3: frontend Vite
+scripts/local/run-frontend.sh
+
+# 4. Terminal 4: proxy same-origin (evita CORS)
+scripts/local/run-proxy.sh
+```
+
+Abrir **http://127.0.0.1:8080**.
+
+El proxy publica la API bajo `/api` y el frontend local usa `VITE_API_BASE_URL=http://127.0.0.1:8080/api`. Así las rutas SPA (`/batch`, `/consent`, `/admin/*`, etc.) no chocan con las rutas de la API.
+
+Comprobación rápida:
+
+```bash
+scripts/local/smoke-test.sh
+```
+
+### Qué se crea localmente
+
+- 7 tablas DynamoDB con sus GSIs y TTL.
+- 30 frases de ejemplo en `Lexico_Base`.
+- Usuario local `local-user` con consentimiento aceptado.
+- Bucket S3 `aru-audio-local` con CORS.
+- Cola `aru-export-queue-local` y DLQ.
+
+Los datos de DynamoDB Local son **en memoria**: se pierden al ejecutar `scripts/local/stop-services.sh` y volver a arrancar.
+
+### Autenticación local
+
+SAM Local no inyecta claims JWT. El proyecto incluye un bypass **exclusivo de desarrollo**:
+
+- Solo se activa con `AWS_SAM_LOCAL=true` y `ENVIRONMENT=local`.
+- En AWS no se cumple esa combinación; producción no puede activarlo accidentalmente.
+- Por defecto usa `sub=local-user` y grupo `Collaborators`.
+- Para probar roles por curl se pueden enviar headers:
+
+```bash
+curl http://127.0.0.1:3000/admin/lexicon -H 'x-local-groups: Admins'
+curl http://127.0.0.1:3000/review/next -H 'x-local-groups: Reviewers'
+curl http://127.0.0.1:3000/me -H 'x-local-sub: local-user'
+```
+
+No se usa Cognito real ni Google OAuth en local.
+
+### Exportación asíncrona local
+
+SAM Local no consume SQS automáticamente. El flujo es:
+
+```bash
+# 1. Crear el job
+JOB=$(curl -s -X POST http://127.0.0.1:3000/admin/export \
+  -H 'Content-Type: application/json' \
+  -H 'x-local-groups: Admins' \
+  -d '{"formato":"csv","solo_aprobadas":true}' | \
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["job_id"])')
+
+# 2. Procesar un mensaje de la cola local
+scripts/local/process-export.sh
+
+# 3. Consultar el estado
+curl "http://127.0.0.1:3000/admin/export/$JOB" -H 'x-local-groups: Admins'
+```
+
+Si la exportación deja un mensaje de continuación, ejecutar `scripts/local/process-export.sh` de nuevo.
+
+### Pruebas
+
+```bash
+cd backend
+npm run typecheck
+npm test
+sam validate --lint --region us-east-1
+sam build --region us-east-1
+
+cd ../plataforma_Amta/frontend
+npm test
+npm run lint
+npm run build
+
+cd ../..
+scripts/local/smoke-test.sh
+git diff --check
+```
+
+### Detener el entorno
+
+- Detener `run-backend.sh`, `run-frontend.sh` y `run-proxy.sh` con `Ctrl+C`.
+- Detener contenedores:
+
+```bash
+scripts/local/stop-services.sh
+```
+
+### Limitaciones conocidas
+
+- `sam local` no valida el JWT authorizer de API Gateway; el bypass local reemplaza solo los claims.
+- No hay emulación de Cognito ni login Google.
+- CloudWatch, AWS Budgets y la ejecución programada de EventBridge no se emulan.
+- `batch-cleanup` se puede invocar manualmente con `sam local invoke BatchCleanupFunction --event events/batch-cleanup.json --env-vars env.local.json`.
+- El frontend actual solo implementa las pantallas de lote/tarjeta/fin. Lexicon, reviews, métricas, usuarios y exportación se prueban por API/curl.
+- La subida de audio es real contra LocalStack; el micrófono del navegador requiere permisos.
+- No se usan credenciales AWS reales: `run-backend.sh` fuerza credenciales ficticias para SAM Local.
+
 ## Configuración del entorno del frontend
 
 El frontend usa variables `VITE_*`. El archivo `.env.local` no se commitea.
@@ -79,6 +203,57 @@ El frontend usa variables `VITE_*`. El archivo `.env.local` no se commitea.
    Requiere AWS CLI y permisos de solo lectura sobre CloudFormation. Si el stack no existe, falta un output o fallan las credenciales, el script termina con error y no imprime contenido parcial.
 
 Mientras no haya backend desplegado, el frontend usa la API simulada si falta `VITE_API_BASE_URL` o si `VITE_USE_MOCK_API=true`.
+
+## Despliegue en AWS · us-east-1
+
+La región definitiva del proyecto es **us-east-1 (Norte de Virginia)**. Los perfiles `aru-dev` y `aru-prod` de `backend/samconfig.toml` ya apuntan a esa región.
+
+### 1. Guardar el Client Secret de Google en SSM
+
+El secreto no debe escribirse en el repositorio ni en el historial del shell. Este comando lo solicita de forma oculta y lo guarda como `SecureString`:
+
+```bash
+read -rsp "Google Client Secret: " GOOGLE_CLIENT_SECRET; echo
+aws ssm put-parameter \
+  --name /aru/google/client_secret \
+  --type SecureString \
+  --value "$GOOGLE_CLIENT_SECRET" \
+  --region us-east-1 \
+  --overwrite
+unset GOOGLE_CLIENT_SECRET
+```
+
+Si se usa otra ruta, debe coincidir con el parámetro SAM `GoogleClientSecretParameterName`.
+
+### 2. Desplegar el stack de desarrollo
+
+El `GoogleClientId` real no está en el repositorio y debe pasarse en el despliegue. El correo de Budgets ya tiene el valor confirmado, pero puede pasarse explícitamente:
+
+```bash
+cd backend
+sam validate --lint --region us-east-1
+sam build --region us-east-1
+sam deploy --config-env default --region us-east-1 \
+  --parameter-overrides \
+    Environment=dev \
+    BatchExpiryHours=72 \
+    AudioPresignedTtl=900 \
+    FrontendOrigin=http://localhost:5173 \
+    GoogleClientId="<google-client-id>" \
+    GoogleClientSecretParameterName=/aru/google/client_secret \
+    BudgetNotificationEmail=juancarlosguzmantecnico@gmail.com
+```
+
+### 3. Configurar Google OAuth y el frontend
+
+```bash
+./scripts/configure-google-idp.sh aru-dev us-east-1
+./scripts/load-env.sh aru-dev us-east-1 > plataforma_Amta/frontend/.env.local
+```
+
+- **Desarrollo:** callback y logout usan `http://localhost:5173` mediante `FrontendOrigin`.
+- **Producción:** todavía falta el dominio definitivo de Amplify. Hasta definirlo, el perfil `prod` conserva `https://<amplify-domain>` como placeholder y no debe desplegarse producción con ese valor.
+- El frontend local sigue siendo el origen de desarrollo autorizado.
 
 ## Validaciones rápidas
 

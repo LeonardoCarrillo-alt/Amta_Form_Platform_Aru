@@ -49,6 +49,16 @@ Parameters:
     Default: "/aru/google/client_secret"
     Description: Ruta del parámetro SSM SecureString con el client secret de Google.
 
+  LocalDynamoDbEndpoint:
+    Type: String
+    Default: ""
+    Description: Endpoint local de DynamoDB (solo SAM Local; vacío en AWS).
+
+  LocalStackEndpoint:
+    Type: String
+    Default: ""
+    Description: Endpoint local de LocalStack para S3/SQS (solo SAM Local; vacío en AWS).
+
   BudgetNotificationEmail:
     Type: String
     Default: "juancarlosguzmantecnico@gmail.com"
@@ -67,6 +77,9 @@ Globals:
         BATCH_EXPIRY_HOURS: !Ref BatchExpiryHours
         AUDIO_PRESIGNED_TTL_SECONDS: !Ref AudioPresignedTtl
         N_MAX: !Ref NMax
+        DYNAMODB_ENDPOINT: !Ref LocalDynamoDbEndpoint
+        S3_ENDPOINT: !Ref LocalStackEndpoint
+        SQS_ENDPOINT: !Ref LocalStackEndpoint
 
 Resources:
   # ---------------------------------------------------------------------------

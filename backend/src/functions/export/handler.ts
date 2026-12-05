@@ -69,6 +69,14 @@ export function createExportHandler(deps: ExportDeps = {}) {
 
       throw new NotFoundError('Ruta no encontrada.', 'ruta_no_encontrada');
     } catch (error) {
+      console.error(
+        JSON.stringify({
+          level: 'error',
+          msg: 'export: fallo',
+          error: error instanceof Error ? error.message : String(error),
+          stack: error instanceof Error ? error.stack : undefined,
+        }),
+      );
       return toHttpResponse(error);
     }
   };
