@@ -2,7 +2,7 @@
 
 **Versión:** 1.4  
 **Basado en:** `PRD.md` v1.4 · `specs/requirements.md` v1.4 · `specs/design.md` v1.4  
-**Estado:** T0.1–T0.5, T1.1a, T1.1b, T1.2, T1.4, T1.6, T1.7, T1.8, T2.1–T2.5, T3.1–T3.3, T4.1, T6.1 y T6.2 implementadas/validadas localmente. T1.3 y las funciones nuevas requieren despliegue para validación end-to-end. Los bloqueos de IAM de `UploadUrlFunction` y del correo de Budgets fueron resueltos por decisión del responsable del proyecto. Evidencia en `specs/audit.md` §11.
+**Estado:** T0.1–T0.5, T1.1a, T1.1b, T1.2, T1.4, T1.6, T1.7, T1.8, T2.1–T2.5, T3.1–T3.3, T4.1, T6.1 y T6.2 implementadas y validadas localmente. T1.3 y las nuevas funcionalidades se encuentran implementadas, pendientes de despliegue para su validación end-to-end. Los bloqueos relacionados con los permisos IAM de UploadUrlFunction y el envío de correos de AWS Budgets fueron resueltos mediante decisiones del responsable del proyecto. Evidencia y detalle de los avances en specs/audit.md, sección 11.
 
 **Equipo:**
 - **SC** — Sebastián Chacón: infraestructura AWS, SAM, Cognito, IAM, S3, CI/CD, monitoreo, costos, despliegue.
@@ -405,7 +405,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T1.3 |
 | Archivos | `backend/src/functions/upload-url/` |
-| Estado | Implementada localmente con 2 pruebas unitarias. **Bloqueo IAM resuelto:** rol con `Query` en el GSI `cognito_sub-index` de Usuarios y `GetItem` en Lotes, autorizado y reflejado en §8.3/PV2. Validación real de presigned POST pendiente de despliegue. |
+| Estado | Implementada y validada localmente. Cuenta con pruebas unitarias y pruebas de integración utilizando DynamoDB Local y SAM Local. El bloqueo de permisos IAM fue resuelto mediante autorización del responsable del proyecto. La validación end-to-end en AWS queda pendiente de despliegue. Evidencia en `specs/audit.md` §11. |
 
 **Descripción:** Validar todos los parámetros: `respuesta_id` (UUID v4), `lote_id` pertenece al usuario y está activo, `palabra_id` está en la posición `indice_actual`, `content_type` válido, `estado_cuenta = "activo"`. El `speaker_uuid` se extrae del token, nunca del body. Generar presigned POST con `content-length-range: [1, 10485760]`. La extensión de la clave S3 se calcula del `content_type`.
 

@@ -1024,6 +1024,7 @@ Resources:
         Variables:
           TABLE_USUARIOS: !Ref UsuariosTable
           TABLE_LOTES: !Ref LotesTable
+          AUDIO_BUCKET_NAME: !Ref AudioBucket
       Events:
         PostAudioUploadUrl:
           Type: HttpApi

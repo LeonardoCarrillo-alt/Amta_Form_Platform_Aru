@@ -149,14 +149,24 @@ async function seleccionarElegibles(
   return conDesempate.map((entry) => entry.item);
 }
 
-function condicionesReserva(): {
+function condicionesReserva(item: LexicoItem, nMax: number): {
   UpdateExpression: string;
   ConditionExpression: string;
+  ExpressionAttributeValues: Record<string, unknown>;
 } {
+  // DynamoDB no permite aritmética en ConditionExpression: se precalculan
+  // los límites con los valores leídos durante la selección.
+  const maxTexto = nMax - (item.aprobadas_texto ?? 0);
+  const maxAudio = nMax - (item.aprobadas_audio ?? 0);
   return {
     UpdateExpression: 'SET reservas_activas = reservas_activas + :uno',
     ConditionExpression:
-      'aprobadas_texto + reservas_activas < :nmax AND aprobadas_audio + reservas_activas < :nmax',
+      'reservas_activas < :maxTexto AND reservas_activas < :maxAudio',
+    ExpressionAttributeValues: {
+      ':uno': 1,
+      ':maxTexto': maxTexto,
+      ':maxAudio': maxAudio,
+    },
   };
 }
 
@@ -165,8 +175,7 @@ function accionReserva(item: LexicoItem, nMax: number) {
     Update: {
       TableName: table('lexico'),
       Key: { palabra_id: item.palabra_id },
-      ...condicionesReserva(),
-      ExpressionAttributeValues: { ':uno': 1, ':nmax': nMax },
+      ...condicionesReserva(item, nMax),
     },
   };
 }

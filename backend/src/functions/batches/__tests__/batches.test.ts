@@ -108,6 +108,23 @@ describe('T3.1 crearLote', () => {
       Update: { ConditionExpression: string };
     };
     expect(bloqueo.Update.ConditionExpression).toContain('attribute_not_exists(active_batch_id)');
+
+    // DynamoDB no admite aritmética en ConditionExpression: la reserva usa
+    // límites precalculados y una expresión válida.
+    const reserva = transacciones[0].TransactItems?.[3] as {
+      Update: {
+        ConditionExpression: string;
+        ExpressionAttributeValues: Record<string, unknown>;
+      };
+    };
+    expect(reserva.Update.ConditionExpression).not.toContain('+');
+    expect(reserva.Update.ConditionExpression).toBe(
+      'reservas_activas < :maxTexto AND reservas_activas < :maxAudio',
+    );
+    expect(reserva.Update.ExpressionAttributeValues).toMatchObject({
+      ':maxTexto': 5,
+      ':maxAudio': 5,
+    });
   });
 
   it('devuelve 400 sin_elementos_disponibles si el banco está vacío', async () => {
