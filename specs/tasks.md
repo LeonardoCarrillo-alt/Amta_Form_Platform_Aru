@@ -2,7 +2,7 @@
 
 **Versión:** 1.4  
 **Basado en:** `PRD.md` v1.4 · `specs/requirements.md` v1.4 · `specs/design.md` v1.4  
-**Estado:** T0.1–T0.5, T1.2, T2.1, T2.3, T3.1, T3.2 y T3.3 completadas; T1.3 implementada pendiente de validación end-to-end (evidencia en `specs/audit.md` §11). El resto de tareas de fases posteriores permanece pendiente.
+**Estado:** T0.1–T0.5, T1.1a, T1.1b, T1.2, T1.4, T1.6, T1.7, T1.8, T2.1–T2.5, T3.1–T3.3, T4.1, T6.1 y T6.2 implementadas y validadas localmente. T1.3 y las nuevas funcionalidades se encuentran implementadas, pendientes de despliegue para su validación end-to-end. Los bloqueos relacionados con los permisos IAM de UploadUrlFunction y el envío de correos de AWS Budgets fueron resueltos mediante decisiones del responsable del proyecto. **Región de despliegue: `us-east-1` (Norte de Virginia).** Evidencia y detalle de los avances en specs/audit.md, sección 11.
 
 **Equipo:**
 - **SC** — Sebastián Chacón: infraestructura AWS, SAM, Cognito, IAM, S3, CI/CD, monitoreo, costos, despliegue.
@@ -114,7 +114,7 @@
 
 **Criterios de aceptación:**
 - `sam validate --lint` retorna 0 errores.
-- `stack_name = "aru-dev"` (entorno de desarrollo), `region = "us-east-2"`.
+- `stack_name = "aru-dev"` (entorno de desarrollo), `region = "us-east-1"`.
 - `parameter_overrides` incluye `Environment=dev`, `BatchExpiryHours`, `AudioPresignedTtl`, `FrontendOrigin`.
 - El perfil de producción (`aru-prod`) queda separado en la sección `[prod.deploy.parameters]`.
 
@@ -138,7 +138,7 @@ La tarea incluye:
 1. Reemplazar `backend/template.yaml` con el esqueleto Aru v1.4: `Transform: AWS::Serverless-2016-10-31`, descripción, `Globals`, `Parameters` (Environment, BatchExpiryHours, AudioPresignedTtl, FrontendOrigin, NMax), `Outputs` (ApiBaseUrl, UserPoolId, UserPoolClientId, CognitoHostedUIDomain, AudioBucketName, ExportQueueUrl).
 2. El esqueleto no incluye todavía los 10 Lambdas completos. Incluye la estructura de los recursos y los placeholders necesarios para que LC pueda añadir las funciones sin modificar la estructura de Outputs ni parámetros.
 3. Crear la estructura de carpetas `backend/src/functions/` y `backend/src/lib/` vacías (sin código).
-4. Actualizar `backend/samconfig.toml` con `stack_name = "aru-dev"` para el entorno de desarrollo, `region = "us-east-2"`. El perfil de producción (`aru-prod`) se configura por separado en la sección `[prod.deploy.parameters]`.
+4. Actualizar `backend/samconfig.toml` con `stack_name = "aru-dev"` para el entorno de desarrollo, `region = "us-east-1"`. El perfil de producción (`aru-prod`) se configura por separado en la sección `[prod.deploy.parameters]`.
 5. Ejecutar `sam validate --lint` sobre el esqueleto vacío y confirmar que pasa.
 
 **Criterios de aceptación:**
@@ -164,6 +164,7 @@ La tarea incluye:
 | Prioridad | P0 — bloqueante para auth |
 | Dependencias | T0.5 |
 | Archivos | `backend/template.yaml` |
+| Estado | Implementada y validada localmente (Cognito/User Pool/dominio/client/grupos/IdP placeholder). T1.1b: `configure-google-idp.sh` creado, Client ID parametrizado y secreto leído de SSM. Login real y credenciales pendientes de despliegue. Evidencia en `specs/audit.md` §11. |
 
 **Descripción:** Añadir al template SAM: `AruUserPool`, `AruUserPoolDomain` (necesario para que `CognitoHostedUIDomain` sea un output válido), `AruUserPoolClient` (sin secret, flujo code, callbacks para dev y prod), `AdminsGroup`, `ReviewersGroup`, `CollaboratorsGroup`. El `AruGoogleIdP` se crea con placeholder; se configura después con T1.1b.
 
@@ -254,6 +255,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T1.1a |
 | Archivos | `backend/template.yaml` |
+| Estado | Implementada localmente: `AruHttpApi`, JWT authorizer, CORS y las 20 rutas de `design.md` §4 cableadas a Lambdas reales. Validación de JWT/CORS en AWS pendiente. Evidencia en `specs/audit.md` §11. |
 
 **Criterios de aceptación:**
 - Sin token → 401. Con token válido → llega a la Lambda.
@@ -272,6 +274,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T1.2, T1.3 |
 | Archivos | `backend/template.yaml` |
+| Estado | Implementada localmente: 10 roles IAM con permisos explícitos y política de logs acotada; `AUDIO_BUCKET_NAME` alineado con §2.3. **Bloqueo resuelto:** por autorización del responsable, `UploadUrlFunction` recibe solo `Query` en el GSI `cognito_sub-index` de Usuarios y `GetItem` en Lotes; §8.3/PV2 actualizados. Evidencia en `specs/audit.md` §11. |
 
 **Descripción:** Políticas IAM individuales para cada una de las 10 Lambdas según `design.md` §8.3. `MeFunction` necesita `cognito-idp:AdminAddUserToGroup`. `ResponsesFunction` necesita `s3:GetObject` en `audios/*` para HeadObject. `UploadUrlFunction` necesita `s3:PutObject` en `audios/*` para firmar la presigned POST. Ningún rol tiene `dynamodb:*` ni `s3:*` globales.
 
@@ -293,6 +296,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T0.5 |
 | Archivos | `backend/template.yaml` |
+| Estado | Implementada y validada localmente: `ExportQueue` (VisibilityTimeout 1800 s, retención 24 h, redrive a DLQ), `ExportDLQ` y output `ExportQueueUrl`. Event Source Mapping queda para T6.2. Evidencia en `specs/audit.md` §11. |
 
 **Descripción:** `ExportQueue` con `VisibilityTimeout: 1800` (30 minutos — mayor que el timeout de ExportFunction de 300 s, con margen para reintentos y latencia variable de SQS), retención 24 h. `ExportDLQ` con `maxReceiveCount: 3`. Output `ExportQueueUrl`. El Event Source Mapping que conecta esta cola con `ExportFunction` se define en T6.2, cuando la función exista, para evitar dependencias circulares.
 
@@ -312,6 +316,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T0.5 |
 | Archivos | `backend/template.yaml` o script de setup |
+| Estado | Implementada localmente: 10 log groups con retención 7 días, alarmas de error de las 10 Lambdas, alarma de duración de `ExportFunction`, `API-5XXError`, `BatchCleanupRule` EventBridge y Budgets USD 15/19 con `BudgetNotificationEmail` configurado al correo confirmado por el responsable. Validación en AWS pendiente. Evidencia en `specs/audit.md` §11. |
 
 **Criterios de aceptación:**
 - Budgets: alertas a USD 15 y USD 19 al email del equipo.
@@ -331,6 +336,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T1.1a, T1.4 |
 | Archivos | `scripts/load-env.sh`, `README.md` |
+| Estado | Implementada y probada localmente con AWS CLI simulado: lectura de outputs, errores claros y salida a stdout sin sobrescribir archivos. Prueba contra un stack real queda pendiente. Evidencia en `specs/audit.md` §11. |
 
 **Descripción:** Script bash que lee los outputs del stack SAM y genera `plataforma_Amta/frontend/.env.local` (ruta canónica actual; actualizar si T0.1 cambia la ubicación) con las cuatro variables requeridas. No duplicar con T1.1b.
 
@@ -376,6 +382,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T1.2, T1.1a |
 | Archivos | `backend/src/functions/me/`, `backend/template.yaml` |
+| Estado | Implementada localmente con 2 pruebas unitarias. Requiere despliegue/Cognito para validar primer login real. |
 
 **Descripción:** `GET /me` crea el usuario si no existe (busca por GSI `cognito_sub-index`), genera UUID, llama a `AdminAddUserToGroup("Collaborators")`. La respuesta incluye `estado_cuenta`. Nunca retorna `email`, `nombre`, `cognito_sub`. `POST /consent` idempotente por versión.
 
@@ -398,7 +405,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T1.3 |
 | Archivos | `backend/src/functions/upload-url/` |
-| Estado | Completada — evidencia en `specs/audit.md` §11. Función en `template.yaml`; la ruta HTTP se cablea en T1.4. |
+| Estado | Implementada y validada localmente. Cuenta con pruebas unitarias y pruebas de integración utilizando DynamoDB Local y SAM Local. El bloqueo de permisos IAM fue resuelto mediante autorización del responsable del proyecto. La validación end-to-end en AWS queda pendiente de despliegue. Evidencia en `specs/audit.md` §11. |
 
 **Descripción:** Validar todos los parámetros: `respuesta_id` (UUID v4), `lote_id` pertenece al usuario y está activo, `palabra_id` está en la posición `indice_actual`, `content_type` válido, `estado_cuenta = "activo"`. El `speaker_uuid` se extrae del token, nunca del body. Generar presigned POST con `content-length-range: [1, 10485760]`. La extensión de la clave S3 se calcula del `content_type`.
 
@@ -421,6 +428,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T1.2 |
 | Archivos | `backend/src/functions/lexicon/` |
+| Estado | Implementada localmente con 3 pruebas unitarias: GET, creación e importación CSV (Excel mediante `xlsx`). Requiere despliegue para multipart/S3 real. |
 
 **Descripción:** `GET /admin/lexicon` con paginación por GSI. `POST /admin/lexicon` individual. `POST /admin/lexicon/import`: parsear CSV o Excel, validar cada fila independientemente, importar en bloques de 25 con `BatchWriteItem`, reintentar `UnprocessedItems` máximo 3 veces. `PUT /admin/lexicon/{palabra_id}` para cambiar estado (ej. `"rechazada"`). Timeout 30 s.
 
@@ -444,6 +452,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T1.2 |
 | Archivos | `backend/src/functions/users/` |
+| Estado | Implementada localmente con 2 pruebas unitarias; sin exposición de datos personales. Requiere despliegue para validar IAM/AWS. |
 
 **Descripción:** `GET /admin/users` usa GSI `estado_verificacion-index` si filtra, Scan con paginación si no. Respuesta **nunca** incluye `email`, `nombre`, `cognito_sub`. `PUT` acepta `{ "estado_verificacion": "nuevo" | "verificado" }` o `{ "estado_cuenta": "activo" | "suspendido" }` — independientes. Revertir verificación resetea `primeras_revisiones_completadas` y `primeras_aprobadas` a 0.
 
@@ -646,6 +655,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T3.3 |
 | Archivos | `backend/src/functions/reviews/`, `backend/src/lib/verification.ts` |
+| Estado | Implementada localmente con 2 pruebas unitarias (reserva y validación de rechazo). Las pruebas de concurrencia/transiciones completas quedan pendientes. |
 
 **Descripción:** `GET /review/next` con `UpdateItem` condicional que incluye `estado_revision = "pendiente"` en la condición (evita reservar muestra ya revisada desde que fue leída del GSI). Reintentos hasta 3 veces. `POST /reviews/{id}/reserve` para re-revisión (sin restricción de `estado_revision` previo). `POST /reviews` con actualización de contadores según transición de estado, y actualización de contadores de verificación (`primeras_revisiones_completadas`, `primeras_aprobadas`) usando `orden_colaborador`, `ciclo_verificacion` y `contada_en_verificacion` para garantizar que cada respuesta se contabilice una sola vez en el ciclo correcto. `evaluarVerificacion` evalúa cuando `primeras_revisiones_completadas == 20`. `GET /reviews` con paginación, filtros, y `busqueda_frase` como FilterExpression sobre `texto_es` (campo desnormalizado en `Revisiones`, GSI `revisor_id-fecha-index` proyección ALL).
 
@@ -758,6 +768,7 @@ La tarea incluye:
 | Prioridad | P1 |
 | Dependencias | T2.1, T3.3 |
 | Archivos | `backend/src/functions/metrics/` |
+| Estado | Implementada localmente con 1 prueba unitaria; usa tres Queries y ventana de 24 h, sin Scan. |
 
 **Descripción:** Consulta el GSI `estado_revision-timestamp-index` de Respuestas paginando todos los resultados. Los desgloses por variante, categoría y tipo no requieren join (campos desnormalizados). **Colaboradores activos (últimas 24 h):** el GSI tiene `estado_revision` como PK, por lo que no es posible una consulta global por `timestamp`. Se ejecutan **tres Queries separadas** (una por `estado_revision`: `"pendiente"`, `"aprobada"`, `"rechazada"`), cada una con `timestamp >= (ahora - 24h)`. Se acumulan los `speaker_uuid` distintos de las tres. Ventana deslizante real, no inicio del día UTC. Las respuestas saltadas no tienen `estado_revision` y no se incluyen — correcto porque no son aportes. **Muestras pendientes de revisión:** Query con `estado_revision = "pendiente"` para contar total.
 
@@ -783,6 +794,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T3.3, T1.6 |
 | Archivos | `backend/src/functions/export/` |
+| Estado | Implementada localmente con 2 pruebas unitarias (creación/URL). Incluye Event Source Mapping SQS y procesamiento con multipart/checkpoint; falta validación real de reanudación y DLQ. |
 
 **Descripción:** `POST /admin/export` crea job, escribe estado en S3 (`exports/jobs/{job_id}.json`), envía a SQS → retorna 202. `GET /admin/export/{job_id}` lee el estado del archivo S3 y, si el job está completado, **genera una nueva presigned GET URL en el momento de la consulta** (no almacena la URL en el job state; almacena solo el `s3_key`). El procesamiento es **reanudable**: procesa hasta 10.000 registros por invocación, guarda checkpoint (`last_evaluated_key`, `upload_id`, `parts`) en el job state, y si quedan registros encola un mensaje de continuación. Garantiza idempotencia por `job_id`. TTL de Lambda: 300 s. SQS `VisibilityTimeout`: 1800 s. El Event Source Mapping de SQS → ExportFunction se define en esta tarea (no en T1.6).
 
@@ -904,7 +916,7 @@ La tarea incluye:
 - Gasto en Budgets < USD 15.
 - El archivo exportado verificado manualmente no contiene PII.
 
-**DoD:** Smoke test documentado en `README.md`; stack desplegado en us-east-2.
+**DoD:** Smoke test documentado en `README.md`; stack desplegado en us-east-1.
 
 ---
 

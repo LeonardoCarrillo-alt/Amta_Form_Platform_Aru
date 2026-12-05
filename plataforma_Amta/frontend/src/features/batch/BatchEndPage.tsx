@@ -3,11 +3,9 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { AppShell } from '../../components/layout/AppShell'
 import { ApiError } from '../../services/api'
 import { useApi } from '../../services/apiContext'
-import type { BatchSize } from '../../services/types'
+import { BATCH_SIZES, type BatchSize } from '../../services/types'
 import { loadLastSummary, type BatchSummary } from './batchStorage'
 import './BatchPages.css'
-
-const NEXT_SIZES: BatchSize[] = [10, 20, 50]
 
 export function BatchEndPage() {
   const api = useApi()
@@ -88,7 +86,7 @@ export function BatchEndPage() {
               <h2 className="aru-end__next-title">¿Seguir colaborando?</h2>
               <p className="aru-end__next-text">Elige un nuevo lote. Puedes volver siempre que quieras.</p>
               <div className="aru-end__sizes" role="radiogroup" aria-label="Tamaño del nuevo lote">
-                {NEXT_SIZES.map((n) => (
+                {BATCH_SIZES.map((n) => (
                   <button
                     key={n}
                     type="button"

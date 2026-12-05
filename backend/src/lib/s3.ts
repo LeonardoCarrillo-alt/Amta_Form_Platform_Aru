@@ -14,6 +14,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { isLocalMode, LOCALSTACK_ENDPOINT } from './local';
 
 export const AUDIO_CONTENT_TYPES = ['audio/webm', 'audio/mp4'] as const;
 
@@ -25,9 +26,17 @@ export const DEFAULT_AUDIO_TTL_SECONDS = 900; // 15 min
 
 export type S3 = S3Client;
 
-const endpoint = process.env.S3_ENDPOINT;
+const endpoint = process.env.S3_ENDPOINT || (isLocalMode() ? LOCALSTACK_ENDPOINT : undefined);
 
-const defaultClient = endpoint ? new S3Client({ endpoint }) : new S3Client({});
+// LocalStack/MinIO requieren path-style para buckets y URLs presignadas locales.
+const defaultClient = endpoint
+  ? new S3Client({
+      endpoint,
+      forcePathStyle: true,
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      responseChecksumValidation: 'WHEN_REQUIRED',
+    })
+  : new S3Client({});
 
 export function isAudioContentType(value: unknown): value is AudioContentType {
   return typeof value === 'string' && (AUDIO_CONTENT_TYPES as readonly string[]).includes(value);

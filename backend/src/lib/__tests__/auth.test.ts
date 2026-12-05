@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import {
   extractAuthContext,
   hasGroup,
@@ -12,6 +12,64 @@ import { ForbiddenError, UnauthorizedError } from '../errors';
 function eventWithClaims(claims: Record<string, unknown>): unknown {
   return { requestContext: { authorizer: { jwt: { claims } } } };
 }
+
+describe('local auth bypass', () => {
+  const keys = [
+    'ARU_LOCAL_AUTH',
+    'AWS_SAM_LOCAL',
+    'ENVIRONMENT',
+    'ARU_LOCAL_AUTH_SUB',
+    'ARU_LOCAL_AUTH_GROUPS',
+    'ARU_LOCAL_AUTH_EMAIL',
+  ];
+  let saved: Record<string, string | undefined>;
+
+  beforeEach(() => {
+    saved = {};
+    for (const key of keys) {
+      saved[key] = process.env[key];
+      delete process.env[key];
+    }
+  });
+
+  afterEach(() => {
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  });
+
+  it('se activa con SAM Local y ENVIRONMENT=local, con claims por defecto', () => {
+    process.env.AWS_SAM_LOCAL = 'true';
+    process.env.ENVIRONMENT = 'local';
+
+    const context = extractAuthContext({ headers: {} });
+    expect(context.cognitoSub).toBe('local-user');
+    expect(context.groups).toEqual(['Collaborators']);
+  });
+
+  it('permite elegir sub y grupos con headers locales', () => {
+    process.env.AWS_SAM_LOCAL = 'true';
+    process.env.ENVIRONMENT = 'local';
+
+    const context = extractAuthContext({
+      headers: { 'x-local-sub': 'tester', 'x-local-groups': 'Admins,Reviewers' },
+    });
+    expect(context.cognitoSub).toBe('tester');
+    expect(context.groups).toEqual(['Admins', 'Reviewers']);
+  });
+
+  it('no se activa fuera de SAM Local', () => {
+    process.env.ENVIRONMENT = 'local';
+    expect(() => extractAuthContext({ headers: {} })).toThrow(UnauthorizedError);
+  });
+
+  it('no se activa si ENVIRONMENT=prod', () => {
+    process.env.AWS_SAM_LOCAL = 'true';
+    process.env.ENVIRONMENT = 'prod';
+    expect(() => extractAuthContext({ headers: {} })).toThrow(UnauthorizedError);
+  });
+});
 
 describe('parseGroups', () => {
   it('acepta un arreglo de grupos', () => {

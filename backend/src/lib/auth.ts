@@ -7,6 +7,7 @@
  */
 
 import { ForbiddenError, UnauthorizedError } from './errors';
+import { isLocalMode } from './local';
 import type { EstadoCuenta, Grupo, UsuarioItem } from './types';
 
 export interface AuthContext {
@@ -27,9 +28,40 @@ interface EventLike {
       claims?: Claims;
     };
   };
+  headers?: Record<string, string | undefined> | null;
+}
+
+/**
+ * Claims sintéticos exclusivos de SAM Local.
+ *
+ * Requiere AWS_SAM_LOCAL=true (lo inyecta SAM CLI) y ENVIRONMENT=local. En AWS
+ * Lambda normal no se cumple la combinación: el parámetro Environment solo
+ * admite dev/prod y AWS_SAM_LOCAL no existe.
+ */
+function localClaims(event: unknown): Claims | undefined {
+  if (!isLocalMode()) return undefined;
+
+  const headers = (event as EventLike | undefined)?.headers ?? {};
+  const lower = Object.fromEntries(
+    Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]),
+  );
+  const sub = lower['x-local-sub'] ?? process.env.ARU_LOCAL_AUTH_SUB ?? 'local-user';
+  const groups = lower['x-local-groups'] ?? process.env.ARU_LOCAL_AUTH_GROUPS ?? 'Collaborators';
+  const email = lower['x-local-email'] ?? process.env.ARU_LOCAL_AUTH_EMAIL;
+
+  return {
+    sub,
+    'cognito:groups': groups,
+    ...(email ? { email } : {}),
+  };
 }
 
 function readClaims(event: unknown): Claims {
+  const local = localClaims(event);
+  if (local) {
+    return local;
+  }
+
   const authorizer = (event as EventLike | undefined)?.requestContext?.authorizer;
   // HTTP API v2: requestContext.authorizer.jwt.claims
   const fromJwt = authorizer?.jwt?.claims;

@@ -15,6 +15,7 @@ beforeAll(() => {
   process.env.TABLE_REVISIONES = 'Revisiones';
   process.env.TABLE_ASIGNACIONES = 'Asignaciones';
   process.env.TABLE_IDEMPOTENCY = 'Idempotency';
+  process.env.AUDIO_BUCKET_NAME = 'aru-audio-env-test';
 });
 
 const RESP_ID = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
@@ -195,6 +196,20 @@ describe('T3.3 guardarRespuesta', () => {
       Bucket: 'aru-audio-test',
       Key: `audios/u-1/${RESP_ID}.webm`,
     });
+  });
+
+  it('usa AUDIO_BUCKET_NAME cuando no se inyecta el bucket', async () => {
+    const { client } = fakeClient({ get: getHandler(), transactWrite: () => ({}) });
+    const s3 = fakeS3('ok');
+
+    await guardarRespuesta(usuarioItem(), KEY, cuerpo(), {
+      client,
+      s3: s3.s3,
+      now: () => new Date('2026-12-01T10:00:00.000Z'),
+    });
+
+    const [headCommand] = s3.send.mock.calls[0] as unknown[];
+    expect((headCommand as HeadObjectCommand).input.Bucket).toBe('aru-audio-env-test');
   });
 
   it('devuelve replay 200 si la clave ya existe con el mismo body', async () => {

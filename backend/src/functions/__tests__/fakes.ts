@@ -4,16 +4,20 @@
 
 import { jest } from '@jest/globals';
 import {
+  BatchWriteCommand,
   GetCommand,
   PutCommand,
   QueryCommand,
+  ScanCommand,
   TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import type {
+  BatchWriteCommandInput,
   GetCommandInput,
   PutCommandInput,
   QueryCommandInput,
+  ScanCommandInput,
   TransactWriteCommandInput,
   UpdateCommandInput,
 } from '@aws-sdk/lib-dynamodb';
@@ -25,8 +29,10 @@ export interface FakeHandlers {
   get?: (input: GetCommandInput) => MaybePromise<unknown>;
   put?: (input: PutCommandInput) => MaybePromise<unknown>;
   query?: (input: QueryCommandInput) => MaybePromise<unknown>;
+  scan?: (input: ScanCommandInput) => MaybePromise<unknown>;
   update?: (input: UpdateCommandInput) => MaybePromise<unknown>;
   transactWrite?: (input: TransactWriteCommandInput) => MaybePromise<unknown>;
+  batchWrite?: (input: BatchWriteCommandInput) => MaybePromise<unknown>;
 }
 
 export interface FakeClient {
@@ -45,11 +51,17 @@ export function fakeClient(handlers: FakeHandlers): FakeClient {
     if (command instanceof QueryCommand) {
       return handlers.query ? handlers.query(command.input) : { Items: [] };
     }
+    if (command instanceof ScanCommand) {
+      return handlers.scan ? handlers.scan(command.input) : { Items: [] };
+    }
     if (command instanceof UpdateCommand) {
       return handlers.update ? handlers.update(command.input) : {};
     }
     if (command instanceof TransactWriteCommand) {
       return handlers.transactWrite ? handlers.transactWrite(command.input) : {};
+    }
+    if (command instanceof BatchWriteCommand) {
+      return handlers.batchWrite ? handlers.batchWrite(command.input) : {};
     }
     throw new Error(`Comando no esperado: ${(command as object)?.constructor?.name}`);
   });

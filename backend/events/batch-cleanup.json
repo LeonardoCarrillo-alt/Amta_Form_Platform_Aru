@@ -5,7 +5,7 @@
   "source": "aws.events",
   "account": "123456789012",
   "time": "2026-12-04T00:00:00Z",
-  "region": "us-east-2",
-  "resources": ["arn:aws:events:us-east-2:123456789012:rule/BatchCleanupRule"],
+  "region": "us-east-1",
+  "resources": ["arn:aws:events:us-east-1:123456789012:rule/BatchCleanupRule"],
   "detail": {}
 }
