@@ -13,14 +13,17 @@ import {
   GetCommand,
   PutCommand,
   QueryCommand,
+  ScanCommand,
   TransactWriteCommand,
   UpdateCommand,
   type BatchWriteCommandInput,
   type GetCommandInput,
   type PutCommandInput,
   type QueryCommandInput,
+  type ScanCommandInput,
   type TransactWriteCommandInput,
   type UpdateCommandInput,
+  type UpdateCommandOutput,
 } from '@aws-sdk/lib-dynamodb';
 import { isLocalMode, LOCAL_DYNAMODB_ENDPOINT } from './local';
 import type { NombreTabla } from './types';
@@ -79,8 +82,8 @@ export async function putItem(
 export async function updateItem(
   params: UpdateCommandInput,
   client: DocumentClient = ddb,
-): Promise<void> {
-  await client.send(new UpdateCommand(params));
+): Promise<UpdateCommandOutput> {
+  return client.send(new UpdateCommand(params));
 }
 
 export interface QueryResult<T> {
@@ -115,6 +118,23 @@ export async function queryAll<T>(
     startKey = page.lastEvaluatedKey;
   } while (startKey);
   return items;
+}
+
+export interface ScanResult<T> {
+  items: T[];
+  lastEvaluatedKey?: Record<string, unknown>;
+}
+
+/** Ejecuta un Scan con paginación. */
+export async function scan<T>(
+  params: ScanCommandInput,
+  client: DocumentClient = ddb,
+): Promise<ScanResult<T>> {
+  const result = await client.send(new ScanCommand(params));
+  return {
+    items: (result.Items ?? []) as T[],
+    ...(result.LastEvaluatedKey ? { lastEvaluatedKey: result.LastEvaluatedKey } : {}),
+  };
 }
 
 export async function transactWrite(

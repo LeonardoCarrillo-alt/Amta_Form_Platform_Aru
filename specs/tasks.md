@@ -186,6 +186,7 @@ La tarea incluye:
 | Prioridad | P0 — bloqueante para auth |
 | Dependencias | T1.1a |
 | Archivos | `scripts/configure-google-idp.sh`, `README.md` |
+| Estado | Implementada localmente — el script y el placeholder de `AruGoogleIdP` están en el repositorio; el login real con Google y la ejecución post-deploy quedan pendientes de la cuenta AWS (DoD). |
 
 **Descripción:** CloudFormation no soporta SSM SecureString en `ProviderDetails` de Cognito. Este script lee `/aru/google/client_secret` de SSM Parameter Store y llama a `aws cognito-idp update-identity-provider` para configurar el IdP. El secret debe estar en SSM antes de ejecutar el script. No duplicar en otra tarea.
 
@@ -428,7 +429,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T1.2 |
 | Archivos | `backend/src/functions/lexicon/` |
-| Estado | Implementada localmente con 3 pruebas unitarias: GET, creación e importación CSV (Excel mediante `xlsx`). Requiere despliegue para multipart/S3 real. |
+| Estado | Completada — evidencia en `specs/audit.md` §11. Función y rutas HTTP en `template.yaml` (T1.4); validación end-to-end pendiente de despliegue. |
 
 **Descripción:** `GET /admin/lexicon` con paginación por GSI. `POST /admin/lexicon` individual. `POST /admin/lexicon/import`: parsear CSV o Excel, validar cada fila independientemente, importar en bloques de 25 con `BatchWriteItem`, reintentar `UnprocessedItems` máximo 3 veces. `PUT /admin/lexicon/{palabra_id}` para cambiar estado (ej. `"rechazada"`). Timeout 30 s.
 
@@ -452,7 +453,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T1.2 |
 | Archivos | `backend/src/functions/users/` |
-| Estado | Implementada localmente con 2 pruebas unitarias; sin exposición de datos personales. Requiere despliegue para validar IAM/AWS. |
+| Estado | Completada — evidencia en `specs/audit.md` §11. Función y rutas HTTP en `template.yaml` (T1.4); validación end-to-end pendiente de despliegue. |
 
 **Descripción:** `GET /admin/users` usa GSI `estado_verificacion-index` si filtra, Scan con paginación si no. Respuesta **nunca** incluye `email`, `nombre`, `cognito_sub`. `PUT` acepta `{ "estado_verificacion": "nuevo" | "verificado" }` o `{ "estado_cuenta": "activo" | "suspendido" }` — independientes. Revertir verificación resetea `primeras_revisiones_completadas` y `primeras_aprobadas` a 0.
 
@@ -477,7 +478,7 @@ La tarea incluye:
 | Prioridad | P0 — ruta crítica |
 | Dependencias | T2.1, T1.2 |
 | Archivos | `backend/src/functions/batches/` |
-| Estado | Completada (validación local) — evidencia en `specs/audit.md` §11. Pendiente cableado en `template.yaml` (T1.4/T1.5). |
+| Estado | Completada (validación local) — evidencia en `specs/audit.md` §11. Función y rutas HTTP en `template.yaml` (T1.4/T1.5); validación end-to-end pendiente de despliegue. |
 
 **Descripción:** Creación de lotes con bloqueo atómico por usuario (`active_batch_id`) y estrategia de dos fases según `design.md` §4.2. Lotes ≤ 49: `TransactWriteItems` máx 100 acciones (1 Lote + 1 Usuarios + N Asignaciones + N Lexico = 2+2N ≤ 100 para N≤49). Lotes > 49: estado `"provisionando"` → bloques de 49 → `"activo"`. Lotes parciales cuando hay menos elementos que los solicitados. Reglas de cobertura P0: condición `aprobadas_texto + reservas_activas < N_máx` Y `aprobadas_audio + reservas_activas < N_máx`. Selección MVP: menor cobertura con desempate aleatorio.
 
@@ -504,7 +505,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T1.2, T1.7 |
 | Archivos | `backend/src/functions/batch-cleanup/` |
-| Estado | Completada — evidencia en `specs/audit.md` §11. Función en `template.yaml`; la regla EventBridge se define en T1.7. |
+| Estado | Completada — evidencia en `specs/audit.md` §11. Función y regla EventBridge en `template.yaml` (T1.7); validación end-to-end pendiente de despliegue. |
 
 **Descripción:** Realiza **tres Queries separadas** en el GSI `estado-ultima_actividad-index` — una para `estado = "activo"`, otra para `"provisionando"` y otra para `"fallido"`. DynamoDB `KeyConditionExpression` no soporta `IN` en partition key. Las Queries de "activo" y "provisionando" filtran `ultima_actividad < (ahora - 72h)`. La de "fallido" no tiene restricción de tiempo. Por cada lote: (1) marcar el Lote como `"vencido"` o `"fallido_compensado"` con condición de estado; (2) para cada par `(user_id, palabra_id)` correspondiente a las primeras `palabras_adquiridas` posiciones, ejecutar **`TransactWriteItems` atómico** con dos acciones: cambiar Asignaciones de `"asignada"` a `"liberada"` (condición `estado = "asignada"`) y decrementar `reservas_activas` en Lexico_Base (condición `>= 1`); (3) **solo después de completar todas las compensaciones**: limpiar `active_batch_id` en Usuarios (condición `active_batch_id = lote_id`). Procesar en sub-bloques de 24 pares por transacción.
 
@@ -532,7 +533,7 @@ La tarea incluye:
 | Prioridad | P0 — ruta más crítica |
 | Dependencias | T2.1, T2.3, T3.1 |
 | Archivos | `backend/src/functions/responses/` |
-| Estado | Completada (validación local) — evidencia en `specs/audit.md` §11. Pendiente cableado en `template.yaml` (T1.4/T1.5) y flujo real con T2.3. |
+| Estado | Completada (validación local) — evidencia en `specs/audit.md` §11. Función y rutas HTTP en `template.yaml` (T1.4/T1.5); validación end-to-end pendiente de despliegue. |
 
 **Descripción:** La operación central es una única `TransactWriteItems` atómica que incluye: registro de idempotencia (`PutItem` condicional con `attribute_not_exists`), creación de la respuesta, cambio de estado en `Asignaciones`, decremento de `reservas_activas` en `Lexico_Base`, avance de `indice_actual` en `Lotes`, y actualización de `total_aportes` en `Usuarios`. La verificación previa de idempotencia (lectura + hash) se hace antes de la transacción como optimización, pero la condición `attribute_not_exists` dentro de la transacción es la garantía real de atomicidad. Si la transacción falla en la condición de idempotencia → retornar respuesta original. Si falla en otra acción → retornar 500 y permitir reintento (la clave no quedó registrada). `HeadObject` antes de la transacción (DP-7). Los campos `orden_colaborador` y `ciclo_verificacion` se calculan y guardan al crear la respuesta. DP-8 deshabilitado por defecto (`ENABLE_AUTO_APPROVE=false`).
 
