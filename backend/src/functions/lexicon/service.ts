@@ -1,30 +1,31 @@
 /**
- * Lambda `lexicon`: gestión del banco de frases (design.md §4.4).
+ * T2.4 — Lambda `lexicon` (design.md §4.4).
+ *
+ * Listado paginado, alta individual, importación CSV/Excel con validación por
+ * fila y cambio de estado para excluir elementos del banco.
  */
 
-import { ScanCommand } from '@aws-sdk/lib-dynamodb';
-import * as XLSX from 'xlsx';
-import { ApiError, ValidationError } from '../../lib/errors';
+import { randomUUID } from 'node:crypto';
+import { ApiError, NotFoundError, ValidationError } from '../../lib/errors';
 import {
   batchWrite,
   ddb,
-  nowIso,
+  isConditionalCheckFailed,
   putItem,
   query,
-  updateItem,
+  scan,
   table,
+  updateItem,
   type DocumentClient,
 } from '../../lib/dynamo';
+import { decodeNextToken, encodeNextToken } from '../../lib/pagination';
+import { parseArchivoLexico, type FilaLexicoCruda } from '../../lib/tabular';
 import type { EstadoLexico, LexicoItem, TipoLexico } from '../../lib/types';
-import { uuidV4Schema } from '../../lib/validation';
 
-export interface ListarLexicoParams {
-  estado?: EstadoLexico;
-  tipo?: TipoLexico;
-  categoria?: string;
-  limit?: number;
-  next_token?: string;
-}
+const TAMANO_ESCRITURA = 25;
+const MAX_REINTENTOS_ESCRITURA = 3;
+const MAX_TEXTO = 500;
+const MAX_CATEGORIA = 100;
 
 export interface LexiconDeps {
   client?: DocumentClient;
@@ -32,254 +33,344 @@ export interface LexiconDeps {
   newId?: () => string;
 }
 
-export interface ImportError {
+export interface ListarLexicoParams {
+  estado?: EstadoLexico;
+  tipo?: TipoLexico;
+  categoria?: string;
+  limit: number;
+  nextToken?: string;
+}
+
+export interface LexicoPublico {
+  palabra_id: string;
+  texto_es: string;
+  tipo: TipoLexico;
+  categoria: string;
+  estado: EstadoLexico;
+  aprobadas_texto: number;
+  aprobadas_audio: number;
+  reservas_activas: number;
+  creado_en: string;
+}
+
+export interface ListarLexicoResult {
+  items: LexicoPublico[];
+  next_token: string | null;
+}
+
+export interface CrearPalabraInput {
+  texto_es: string;
+  tipo: TipoLexico;
+  categoria: string;
+}
+
+export interface CambiarEstadoResult {
+  palabra_id: string;
+  estado: EstadoLexico;
+}
+
+export interface ErrorImportacion {
   fila: number;
   campo: string;
   motivo: string;
 }
 
-export interface ImportResult {
+export interface ImportarLexicoResult {
   importadas: number;
   rechazadas: number;
-  errores: ImportError[];
+  errores: ErrorImportacion[];
 }
 
-const ESTADOS: readonly EstadoLexico[] = ['pendiente', 'asignada', 'completada', 'rechazada'];
-const TIPOS: readonly TipoLexico[] = ['palabra', 'frase'];
-
-function decodeToken(token: string | undefined): Record<string, unknown> | undefined {
-  if (!token) return undefined;
-  try {
-    return JSON.parse(Buffer.from(token, 'base64').toString('utf8')) as Record<string, unknown>;
-  } catch {
-    throw new ValidationError('next_token inválido.', { next_token: 'Token inválido.' });
-  }
+export interface ArchivoImportacion {
+  buffer: Buffer;
+  filename: string;
+  mimeType: string;
 }
 
-function encodeToken(key: Record<string, unknown> | undefined): string | undefined {
-  if (!key) return undefined;
-  return Buffer.from(JSON.stringify(key), 'utf8').toString('base64');
+function nuevoId(deps: LexiconDeps): string {
+  return deps.newId ? deps.newId() : randomUUID();
 }
 
-function filtroTipoCategoria(params: ListarLexicoParams) {
-  const names: Record<string, string> = {};
-  const values: Record<string, unknown> = {};
-  const parts: string[] = [];
+function ahora(deps: LexiconDeps): string {
+  return (deps.now ? deps.now() : new Date()).toISOString();
+}
+
+function aPublico(item: LexicoItem): LexicoPublico {
+  return {
+    palabra_id: item.palabra_id,
+    texto_es: item.texto_es,
+    tipo: item.tipo,
+    categoria: item.categoria,
+    estado: item.estado,
+    aprobadas_texto: item.aprobadas_texto ?? 0,
+    aprobadas_audio: item.aprobadas_audio ?? 0,
+    reservas_activas: item.reservas_activas ?? 0,
+    creado_en: item.creado_en,
+  };
+}
+
+function filtrosOpcionales(
+  params: Pick<ListarLexicoParams, 'tipo' | 'categoria'>,
+): { expresion?: string; nombres?: Record<string, string>; valores: Record<string, unknown> } {
+  const partes: string[] = [];
+  const nombres: Record<string, string> = {};
+  const valores: Record<string, unknown> = {};
+
   if (params.tipo) {
-    names['#tipo'] = 'tipo';
-    values[':tipo'] = params.tipo;
-    parts.push('#tipo = :tipo');
+    nombres['#tipo'] = 'tipo';
+    valores[':tipo'] = params.tipo;
+    partes.push('#tipo = :tipo');
   }
   if (params.categoria) {
-    names['#categoria'] = 'categoria';
-    values[':categoria'] = params.categoria;
-    parts.push('#categoria = :categoria');
+    nombres['#categoria'] = 'categoria';
+    valores[':categoria'] = params.categoria;
+    partes.push('#categoria = :categoria');
   }
+
   return {
-    ...(parts.length > 0 ? { FilterExpression: parts.join(' AND ') } : {}),
-    ...(Object.keys(names).length > 0 ? { ExpressionAttributeNames: names } : {}),
-    ...(Object.keys(values).length > 0 ? { ExpressionAttributeValues: values } : {}),
+    ...(partes.length > 0 ? { expresion: partes.join(' AND ') } : {}),
+    ...(partes.length > 0 ? { nombres } : {}),
+    valores,
   };
 }
 
 export async function listarLexico(
   params: ListarLexicoParams,
   deps: LexiconDeps = {},
-): Promise<{ items: LexicoItem[]; next_token?: string }> {
+): Promise<ListarLexicoResult> {
   const client = deps.client ?? ddb;
-  const limit = Math.min(Math.max(params.limit ?? 50, 1), 100);
-  const exclusive = decodeToken(params.next_token);
-  const filtro = filtroTipoCategoria(params);
+  const exclusiveStartKey = decodeNextToken(params.nextToken);
+  const filtros = filtrosOpcionales(params);
 
   if (params.estado) {
-    const result = await query<LexicoItem>(
+    const resultado = await query<LexicoItem>(
       {
         TableName: table('lexico'),
         IndexName: 'estado-creado_en-index',
-        KeyConditionExpression: '#estado = :estado',
-        ExpressionAttributeNames: { '#estado': 'estado', ...(filtro.ExpressionAttributeNames ?? {}) },
-        ExpressionAttributeValues: { ':estado': params.estado, ...(filtro.ExpressionAttributeValues ?? {}) },
-        ...(filtro.FilterExpression ? { FilterExpression: filtro.FilterExpression } : {}),
-        Limit: limit,
-        ...(exclusive ? { ExclusiveStartKey: exclusive } : {}),
+        KeyConditionExpression: 'estado = :estado',
+        ExpressionAttributeValues: { ':estado': params.estado, ...filtros.valores },
+        Limit: params.limit,
+        ScanIndexForward: false,
+        ...(filtros.expresion ? { FilterExpression: filtros.expresion } : {}),
+        ...(filtros.nombres ? { ExpressionAttributeNames: filtros.nombres } : {}),
+        ...(exclusiveStartKey ? { ExclusiveStartKey: exclusiveStartKey } : {}),
       },
       client,
     );
-    return { items: result.items, next_token: encodeToken(result.lastEvaluatedKey) };
+
+    return {
+      items: resultado.items.map(aPublico),
+      next_token: encodeNextToken(resultado.lastEvaluatedKey),
+    };
   }
 
-  const result = await client.send(
-    new ScanCommand({
+  const resultado = await scan<LexicoItem>(
+    {
       TableName: table('lexico'),
-      Limit: limit,
-      ...filtro,
-      ...(exclusive ? { ExclusiveStartKey: exclusive } : {}),
-    }),
+      Limit: params.limit,
+      ...(filtros.expresion ? { FilterExpression: filtros.expresion } : {}),
+      ...(filtros.nombres ? { ExpressionAttributeNames: filtros.nombres } : {}),
+      ...(Object.keys(filtros.valores).length > 0
+        ? { ExpressionAttributeValues: filtros.valores }
+        : {}),
+      ...(exclusiveStartKey ? { ExclusiveStartKey: exclusiveStartKey } : {}),
+    },
+    client,
   );
+
   return {
-    items: (result.Items ?? []) as LexicoItem[],
-    next_token: encodeToken(result.LastEvaluatedKey as Record<string, unknown> | undefined),
+    items: resultado.items.map(aPublico),
+    next_token: encodeNextToken(resultado.lastEvaluatedKey),
   };
 }
 
-export async function crearLexico(
-  input: { texto_es: string; tipo: TipoLexico; categoria: string },
+export async function crearPalabra(
+  input: CrearPalabraInput,
   deps: LexiconDeps = {},
 ): Promise<{ palabra_id: string }> {
-  const palabraId = deps.newId ? deps.newId() : crypto.randomUUID();
+  const texto = input.texto_es.trim();
+  const categoria = input.categoria.trim();
+
+  if (!texto) {
+    throw new ValidationError('Datos de entrada inválidos.', {
+      texto_es: 'El texto en español es obligatorio.',
+    });
+  }
+  if (texto.length > MAX_TEXTO) {
+    throw new ValidationError('Datos de entrada inválidos.', {
+      texto_es: `Máximo ${MAX_TEXTO} caracteres.`,
+    });
+  }
+  if (!categoria) {
+    throw new ValidationError('Datos de entrada inválidos.', {
+      categoria: 'La categoría es obligatoria.',
+    });
+  }
+  if (categoria.length > MAX_CATEGORIA) {
+    throw new ValidationError('Datos de entrada inválidos.', {
+      categoria: `Máximo ${MAX_CATEGORIA} caracteres.`,
+    });
+  }
+  if (input.tipo !== 'palabra' && input.tipo !== 'frase') {
+    throw new ValidationError('Datos de entrada inválidos.', {
+      tipo: 'Debe ser "palabra" o "frase".',
+    });
+  }
+
   const item: LexicoItem = {
-    palabra_id: palabraId,
-    texto_es: input.texto_es.trim(),
+    palabra_id: nuevoId(deps),
+    texto_es: texto,
     tipo: input.tipo,
-    categoria: input.categoria.trim(),
+    categoria,
     estado: 'pendiente',
     aprobadas_texto: 0,
     aprobadas_audio: 0,
     reservas_activas: 0,
-    creado_en: (deps.now ? deps.now() : new Date()).toISOString(),
+    creado_en: ahora(deps),
   };
-  await putItem({ TableName: table('lexico'), Item: item }, deps.client);
-  return { palabra_id: palabraId };
+
+  await putItem({ TableName: table('lexico'), Item: item }, deps.client ?? ddb);
+  return { palabra_id: item.palabra_id };
 }
 
-export async function actualizarEstadoLexico(
+export async function cambiarEstado(
   palabraId: string,
   estado: EstadoLexico,
   deps: LexiconDeps = {},
-): Promise<{ palabra_id: string; estado: EstadoLexico }> {
-  if (!uuidV4Schema.safeParse(palabraId).success) {
-    throw new ValidationError('palabra_id inválido.', { palabra_id: 'Debe ser un UUID v4.' });
+): Promise<CambiarEstadoResult> {
+  try {
+    await updateItem(
+      {
+        TableName: table('lexico'),
+        Key: { palabra_id: palabraId },
+        UpdateExpression: 'SET estado = :estado',
+        ConditionExpression: 'attribute_exists(palabra_id)',
+        ExpressionAttributeValues: { ':estado': estado },
+      },
+      deps.client ?? ddb,
+    );
+  } catch (error) {
+    if (isConditionalCheckFailed(error)) {
+      throw new NotFoundError('La palabra o frase no existe.', 'palabra_no_encontrada');
+    }
+    throw error;
   }
-  if (!ESTADOS.includes(estado)) {
-    throw new ValidationError('estado inválido.', { estado: 'Estado no permitido.' });
-  }
-  await updateItem(
-    {
-      TableName: table('lexico'),
-      Key: { palabra_id: palabraId },
-      UpdateExpression: 'SET estado = :estado',
-      ConditionExpression: 'attribute_exists(palabra_id)',
-      ExpressionAttributeValues: { ':estado': estado },
-    },
-    deps.client,
-  );
+
   return { palabra_id: palabraId, estado };
 }
 
-function parseCsv(text: string): Record<string, string>[] {
-  const lines = text.replace(/\r\n/g, '\n').split('\n').filter((line) => line.trim() !== '');
-  if (lines.length === 0) return [];
-  const headers = lines[0].split(',').map((h) => h.trim().replace(/^"|"$/g, ''));
-  return lines.slice(1).map((line) => {
-    const values: string[] = [];
-    let current = '';
-    let quoted = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (ch === '"') {
-        if (quoted && line[i + 1] === '"') {
-          current += '"';
-          i++;
-        } else {
-          quoted = !quoted;
-        }
-      } else if (ch === ',' && !quoted) {
-        values.push(current);
-        current = '';
-      } else {
-        current += ch;
-      }
-    }
-    values.push(current);
-    const row: Record<string, string> = {};
-    headers.forEach((header, index) => {
-      row[header] = (values[index] ?? '').trim();
-    });
-    return row;
-  });
+function validarFila(fila: FilaLexicoCruda): LexicoItem | ErrorImportacion {
+  const texto = fila.valores.texto_es.trim();
+  const tipo = fila.valores.tipo.trim().toLowerCase();
+  const categoria = fila.valores.categoria.trim();
+
+  if (!texto) {
+    return { fila: fila.fila, campo: 'texto_es', motivo: 'El texto en español es obligatorio.' };
+  }
+  if (texto.length > MAX_TEXTO) {
+    return { fila: fila.fila, campo: 'texto_es', motivo: `Máximo ${MAX_TEXTO} caracteres.` };
+  }
+  if (tipo !== 'palabra' && tipo !== 'frase') {
+    return { fila: fila.fila, campo: 'tipo', motivo: 'Debe ser "palabra" o "frase".' };
+  }
+  if (!categoria) {
+    return { fila: fila.fila, campo: 'categoria', motivo: 'La categoría es obligatoria.' };
+  }
+  if (categoria.length > MAX_CATEGORIA) {
+    return { fila: fila.fila, campo: 'categoria', motivo: `Máximo ${MAX_CATEGORIA} caracteres.` };
+  }
+
+  return {
+    palabra_id: '',
+    texto_es: texto,
+    tipo: tipo as TipoLexico,
+    categoria,
+    estado: 'pendiente',
+    aprobadas_texto: 0,
+    aprobadas_audio: 0,
+    reservas_activas: 0,
+    creado_en: '',
+  };
 }
 
-function parseArchivo(buffer: Buffer, filename: string): Record<string, unknown>[] {
-  const lower = filename.toLowerCase();
-  if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
-    const workbook = XLSX.read(buffer, { type: 'buffer' });
-    const sheet = workbook.Sheets[workbook.SheetNames[0]];
-    return sheet ? (XLSX.utils.sheet_to_json(sheet, { defval: '' }) as Record<string, unknown>[]) : [];
+function esError(fila: LexicoItem | ErrorImportacion): fila is ErrorImportacion {
+  return 'motivo' in fila;
+}
+
+async function escribirBloque(
+  bloque: Array<{ item: LexicoItem; fila: number }>,
+  client: DocumentClient,
+): Promise<Array<{ item: LexicoItem; fila: number }>> {
+  let pendientes = bloque;
+
+  for (let intento = 0; intento <= MAX_REINTENTOS_ESCRITURA && pendientes.length > 0; intento++) {
+    const respuesta = await batchWrite(
+      {
+        RequestItems: {
+          [table('lexico')]: pendientes.map(({ item }) => ({ PutRequest: { Item: item } })),
+        },
+      },
+      client,
+    );
+
+    const sinProcesar = (respuesta?.[table('lexico')] ?? []) as Array<{
+      PutRequest?: { Item?: LexicoItem };
+    }>;
+    if (sinProcesar.length === 0) {
+      return [];
+    }
+
+    const ids = new Set(
+      sinProcesar
+        .map((solicitud) => solicitud.PutRequest?.Item?.palabra_id)
+        .filter((id): id is string => typeof id === 'string'),
+    );
+    pendientes = pendientes.filter(({ item }) => ids.has(item.palabra_id));
   }
-  return parseCsv(buffer.toString('utf8'));
+
+  return pendientes;
 }
 
 export async function importarLexico(
-  buffer: Buffer,
-  filename: string,
+  archivo: ArchivoImportacion,
   deps: LexiconDeps = {},
-): Promise<ImportResult> {
+): Promise<ImportarLexicoResult> {
   const client = deps.client ?? ddb;
-  const filas = parseArchivo(buffer, filename);
-  const validos: LexicoItem[] = [];
-  const errores: ImportError[] = [];
-  const now = (deps.now ? deps.now() : new Date()).toISOString();
+  const filas = await parseArchivoLexico(archivo.buffer, archivo.filename, archivo.mimeType);
+  const creadoEn = ahora(deps);
 
-  filas.forEach((fila, index) => {
-    const numeroFila = index + 2;
-    const texto = String(fila.texto_es ?? '').trim();
-    const tipo = String(fila.tipo ?? '').trim();
-    const categoria = String(fila.categoria ?? '').trim();
-    let valida = true;
-    if (!texto) {
-      errores.push({ fila: numeroFila, campo: 'texto_es', motivo: 'Texto vacío.' });
-      valida = false;
+  const errores: ErrorImportacion[] = [];
+  const validas: Array<{ item: LexicoItem; fila: number }> = [];
+
+  for (const fila of filas) {
+    const resultado = validarFila(fila);
+    if (esError(resultado)) {
+      errores.push(resultado);
+      continue;
     }
-    if (!TIPOS.includes(tipo as TipoLexico)) {
-      errores.push({ fila: numeroFila, campo: 'tipo', motivo: 'Debe ser palabra o frase.' });
-      valida = false;
-    }
-    if (!categoria) {
-      errores.push({ fila: numeroFila, campo: 'categoria', motivo: 'Categoría vacía.' });
-      valida = false;
-    }
-    if (!valida) return;
-    validos.push({
-      palabra_id: deps.newId ? deps.newId() : crypto.randomUUID(),
-      texto_es: texto,
-      tipo: tipo as TipoLexico,
-      categoria,
-      estado: 'pendiente',
-      aprobadas_texto: 0,
-      aprobadas_audio: 0,
-      reservas_activas: 0,
-      creado_en: now,
+    validas.push({
+      fila: fila.fila,
+      item: { ...resultado, palabra_id: nuevoId(deps), creado_en: creadoEn },
     });
-  });
+  }
 
   let importadas = 0;
-  for (let i = 0; i < validos.length; i += 25) {
-    let pendientes = validos.slice(i, i + 25).map((item) => ({
-      PutRequest: { Item: item as unknown as Record<string, unknown> },
-    }));
-    for (let intento = 0; intento <= 3 && pendientes.length > 0; intento++) {
-      const unprocessed = await batchWrite(
-        { RequestItems: { [table('lexico')]: pendientes } },
-        client,
-      );
-      if (!unprocessed) {
-        pendientes = [];
-        break;
-      }
-      const restantes = (unprocessed[table('lexico')] ?? []) as typeof pendientes;
-      if (restantes.length === 0) {
-        pendientes = [];
-        break;
-      }
-      pendientes = restantes;
+  for (let i = 0; i < validas.length; i += TAMANO_ESCRITURA) {
+    const bloque = validas.slice(i, i + TAMANO_ESCRITURA);
+    const fallidas = await escribirBloque(bloque, client);
+    importadas += bloque.length - fallidas.length;
+    for (const { fila } of fallidas) {
+      errores.push({
+        fila,
+        campo: 'archivo',
+        motivo: `No se pudo guardar la fila tras ${MAX_REINTENTOS_ESCRITURA} reintentos.`,
+      });
     }
-    if (pendientes.length > 0) {
-      throw new ApiError(500, 'importacion_incompleta', 'No se pudieron importar todos los elementos.');
-    }
-    importadas += Math.min(25, validos.length - i);
+  }
+
+  if (importadas === 0 && errores.length === 0) {
+    throw new ApiError(400, 'sin_filas', 'El archivo no contiene filas de datos.');
   }
 
   return { importadas, rechazadas: errores.length, errores };
 }
-
-export { ESTADOS as ESTADOS_LEXICO, TIPOS as TIPOS_LEXICO };

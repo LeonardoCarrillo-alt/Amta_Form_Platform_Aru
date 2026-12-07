@@ -31,8 +31,8 @@ export interface FakeHandlers {
   query?: (input: QueryCommandInput) => MaybePromise<unknown>;
   scan?: (input: ScanCommandInput) => MaybePromise<unknown>;
   update?: (input: UpdateCommandInput) => MaybePromise<unknown>;
-  transactWrite?: (input: TransactWriteCommandInput) => MaybePromise<unknown>;
   batchWrite?: (input: BatchWriteCommandInput) => MaybePromise<unknown>;
+  transactWrite?: (input: TransactWriteCommandInput) => MaybePromise<unknown>;
 }
 
 export interface FakeClient {
@@ -57,11 +57,11 @@ export function fakeClient(handlers: FakeHandlers): FakeClient {
     if (command instanceof UpdateCommand) {
       return handlers.update ? handlers.update(command.input) : {};
     }
+    if (command instanceof BatchWriteCommand) {
+      return handlers.batchWrite ? handlers.batchWrite(command.input) : { UnprocessedItems: {} };
+    }
     if (command instanceof TransactWriteCommand) {
       return handlers.transactWrite ? handlers.transactWrite(command.input) : {};
-    }
-    if (command instanceof BatchWriteCommand) {
-      return handlers.batchWrite ? handlers.batchWrite(command.input) : {};
     }
     throw new Error(`Comando no esperado: ${(command as object)?.constructor?.name}`);
   });
@@ -86,5 +86,14 @@ export function transactInputs(send: FakeClient['send']): TransactWriteCommandIn
   return calls
     .map(([command]) => command)
     .filter((command): command is TransactWriteCommand => command instanceof TransactWriteCommand)
+    .map((command) => command.input);
+}
+
+/** Todos los inputs de `BatchWriteCommand` enviados, en orden. */
+export function batchInputs(send: FakeClient['send']): BatchWriteCommandInput[] {
+  const calls = send.mock.calls as unknown[][];
+  return calls
+    .map(([command]) => command)
+    .filter((command): command is BatchWriteCommand => command instanceof BatchWriteCommand)
     .map((command) => command.input);
 }

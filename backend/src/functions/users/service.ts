@@ -1,176 +1,201 @@
 /**
- * Lambda `users`: administración de colaboradores (design.md §4.8).
+ * T2.5 — Lambda `users` (design.md §4.8).
+ *
+ * Listado de colaboradores sin datos personales y cambios independientes de
+ * verificación y estado de cuenta. Revertir la verificación inicia un ciclo
+ * nuevo (F10.6).
  */
 
-import { ScanCommand } from '@aws-sdk/lib-dynamodb';
 import { NotFoundError, ValidationError } from '../../lib/errors';
-import { ddb, getItem, query, table, updateItem, type DocumentClient } from '../../lib/dynamo';
-import type { EstadoCuenta, EstadoVerificacion, UsuarioItem } from '../../lib/types';
+import {
+  ddb,
+  isConditionalCheckFailed,
+  query,
+  scan,
+  table,
+  updateItem,
+  type DocumentClient,
+} from '../../lib/dynamo';
+import { decodeNextToken, encodeNextToken } from '../../lib/pagination';
+import type {
+  EstadoCuenta,
+  EstadoVerificacion,
+  UsuarioItem,
+} from '../../lib/types';
 
 export interface UsersDeps {
   client?: DocumentClient;
+}
+
+export interface ListarUsuariosParams {
+  estadoVerificacion?: EstadoVerificacion;
+  estadoCuenta?: EstadoCuenta;
+  limit: number;
+  nextToken?: string;
 }
 
 export interface UsuarioPublico {
   user_id: string;
   grupo: string;
   variante_dialectal: string | null;
-  estado_verificacion: string;
-  estado_cuenta: string;
+  estado_verificacion: EstadoVerificacion;
+  estado_cuenta: EstadoCuenta;
   total_aportes: number;
   total_aprobados: number;
 }
 
-export interface ListarUsuariosParams {
-  estado_verificacion?: EstadoVerificacion;
-  estado_cuenta?: EstadoCuenta;
-  limit?: number;
-  next_token?: string;
+export interface ListarUsuariosResult {
+  items: UsuarioPublico[];
+  next_token: string | null;
 }
 
-function sanitizar(usuario: UsuarioItem): UsuarioPublico {
+export interface CambiosUsuario {
+  estado_verificacion?: EstadoVerificacion;
+  estado_cuenta?: EstadoCuenta;
+}
+
+export interface ActualizarUsuarioResult {
+  user_id: string;
+  estado_verificacion: EstadoVerificacion;
+  estado_cuenta: EstadoCuenta;
+}
+
+function aPublico(usuario: UsuarioItem): UsuarioPublico {
   return {
     user_id: usuario.user_id,
     grupo: usuario.grupo,
     variante_dialectal: usuario.variante_dialectal ?? null,
     estado_verificacion: usuario.estado_verificacion,
     estado_cuenta: usuario.estado_cuenta,
-    total_aportes: usuario.total_aportes,
-    total_aprobados: usuario.total_aprobados,
+    total_aportes: usuario.total_aportes ?? 0,
+    total_aprobados: usuario.total_aprobados ?? 0,
   };
-}
-
-function decodeToken(token: string | undefined): Record<string, unknown> | undefined {
-  if (!token) return undefined;
-  try {
-    return JSON.parse(Buffer.from(token, 'base64').toString('utf8')) as Record<string, unknown>;
-  } catch {
-    throw new ValidationError('next_token inválido.', { next_token: 'Token inválido.' });
-  }
-}
-
-function encodeToken(key: Record<string, unknown> | undefined): string | undefined {
-  return key ? Buffer.from(JSON.stringify(key), 'utf8').toString('base64') : undefined;
 }
 
 export async function listarUsuarios(
   params: ListarUsuariosParams,
   deps: UsersDeps = {},
-): Promise<{ items: UsuarioPublico[]; next_token?: string }> {
+): Promise<ListarUsuariosResult> {
   const client = deps.client ?? ddb;
-  const limit = Math.min(Math.max(params.limit ?? 50, 1), 100);
-  const exclusive = decodeToken(params.next_token);
+  const exclusiveStartKey = decodeNextToken(params.nextToken);
 
-  if (params.estado_verificacion) {
-    const result = await query<UsuarioItem>(
+  if (params.estadoVerificacion) {
+    const filtros: string[] = [];
+    const nombres: Record<string, string> = {};
+    const valores: Record<string, unknown> = { ':estado': params.estadoVerificacion };
+
+    if (params.estadoCuenta) {
+      nombres['#cuenta'] = 'estado_cuenta';
+      valores[':cuenta'] = params.estadoCuenta;
+      filtros.push('#cuenta = :cuenta');
+    }
+
+    const resultado = await query<UsuarioItem>(
       {
         TableName: table('usuarios'),
         IndexName: 'estado_verificacion-index',
         KeyConditionExpression: 'estado_verificacion = :estado',
-        ...(params.estado_cuenta
-          ? {
-              FilterExpression: 'estado_cuenta = :cuenta',
-              ExpressionAttributeValues: {
-                ':estado': params.estado_verificacion,
-                ':cuenta': params.estado_cuenta,
-              },
-            }
-          : { ExpressionAttributeValues: { ':estado': params.estado_verificacion } }),
-        Limit: limit,
-        ...(exclusive ? { ExclusiveStartKey: exclusive } : {}),
+        ExpressionAttributeValues: valores,
+        Limit: params.limit,
+        ...(filtros.length > 0 ? { FilterExpression: filtros.join(' AND ') } : {}),
+        ...(filtros.length > 0 ? { ExpressionAttributeNames: nombres } : {}),
+        ...(exclusiveStartKey ? { ExclusiveStartKey: exclusiveStartKey } : {}),
       },
       client,
     );
+
     return {
-      items: result.items.map(sanitizar),
-      next_token: encodeToken(result.lastEvaluatedKey),
+      items: resultado.items.map(aPublico),
+      next_token: encodeNextToken(resultado.lastEvaluatedKey),
     };
   }
 
-  const result = await client.send(
-    new ScanCommand({
-      TableName: table('usuarios'),
-      Limit: limit,
-      ...(params.estado_cuenta
-        ? {
-            FilterExpression: 'estado_cuenta = :cuenta',
-            ExpressionAttributeValues: { ':cuenta': params.estado_cuenta },
-          }
-        : {}),
-      ...(exclusive ? { ExclusiveStartKey: exclusive } : {}),
-    }),
-  );
-  return {
-    items: ((result.Items ?? []) as UsuarioItem[]).map(sanitizar),
-    next_token: encodeToken(result.LastEvaluatedKey as Record<string, unknown> | undefined),
-  };
-}
+  const filtros: string[] = [];
+  const nombres: Record<string, string> = {};
+  const valores: Record<string, unknown> = {};
 
-export interface ActualizarUsuarioInput {
-  estado_verificacion?: EstadoVerificacion;
-  estado_cuenta?: EstadoCuenta;
+  if (params.estadoCuenta) {
+    nombres['#cuenta'] = 'estado_cuenta';
+    valores[':cuenta'] = params.estadoCuenta;
+    filtros.push('#cuenta = :cuenta');
+  }
+
+  const resultado = await scan<UsuarioItem>(
+    {
+      TableName: table('usuarios'),
+      Limit: params.limit,
+      ...(filtros.length > 0 ? { FilterExpression: filtros.join(' AND ') } : {}),
+      ...(filtros.length > 0 ? { ExpressionAttributeNames: nombres } : {}),
+      ...(filtros.length > 0 ? { ExpressionAttributeValues: valores } : {}),
+      ...(exclusiveStartKey ? { ExclusiveStartKey: exclusiveStartKey } : {}),
+    },
+    client,
+  );
+
+  return {
+    items: resultado.items.map(aPublico),
+    next_token: encodeNextToken(resultado.lastEvaluatedKey),
+  };
 }
 
 export async function actualizarUsuario(
   userId: string,
-  input: ActualizarUsuarioInput,
+  cambios: CambiosUsuario,
   deps: UsersDeps = {},
-): Promise<UsuarioPublico> {
-  if (input.estado_verificacion === undefined && input.estado_cuenta === undefined) {
-    throw new ValidationError('Debes indicar estado_verificacion o estado_cuenta.');
+): Promise<ActualizarUsuarioResult> {
+  const asignaciones: string[] = [];
+  const valores: Record<string, unknown> = {};
+
+  if (cambios.estado_verificacion) {
+    asignaciones.push('estado_verificacion = :estado_verificacion');
+    valores[':estado_verificacion'] = cambios.estado_verificacion;
+  }
+  if (cambios.estado_cuenta) {
+    asignaciones.push('estado_cuenta = :estado_cuenta');
+    valores[':estado_cuenta'] = cambios.estado_cuenta;
   }
 
-  const actual = await getItem<UsuarioItem>(
-    { TableName: table('usuarios'), Key: { user_id: userId } },
-    deps.client,
-  );
-  if (!actual) throw new NotFoundError('Usuario no encontrado.', 'usuario_no_encontrado');
-
-  if (input.estado_verificacion !== undefined) {
-    if (input.estado_verificacion === 'nuevo') {
-      await updateItem(
-        {
-          TableName: table('usuarios'),
-          Key: { user_id: userId },
-          UpdateExpression:
-            'SET estado_verificacion = :estado, primeras_revisiones_completadas = :cero, primeras_aprobadas = :cero, orden_verificacion_ciclo = if_not_exists(orden_verificacion_ciclo, :cero) + :uno',
-          ExpressionAttributeValues: {
-            ':estado': 'nuevo',
-            ':cero': 0,
-            ':uno': 1,
-          },
-        },
-        deps.client,
-      );
-    } else {
-      await updateItem(
-        {
-          TableName: table('usuarios'),
-          Key: { user_id: userId },
-          UpdateExpression: 'SET estado_verificacion = :estado',
-          ExpressionAttributeValues: { ':estado': input.estado_verificacion },
-        },
-        deps.client,
-      );
-    }
+  if (cambios.estado_verificacion === 'nuevo') {
+    asignaciones.push(
+      'primeras_revisiones_completadas = :cero',
+      'primeras_aprobadas = :cero',
+      'orden_verificacion_ciclo = if_not_exists(orden_verificacion_ciclo, :uno) + :uno',
+    );
+    valores[':cero'] = 0;
+    valores[':uno'] = 1;
   }
 
-  if (input.estado_cuenta !== undefined) {
-    await updateItem(
+  if (asignaciones.length === 0) {
+    throw new ValidationError('Datos de entrada inválidos.', {
+      body: 'Indica al menos estado_verificacion o estado_cuenta.',
+    });
+  }
+
+  try {
+    const resultado = await updateItem(
       {
         TableName: table('usuarios'),
         Key: { user_id: userId },
-        UpdateExpression: 'SET estado_cuenta = :estado',
-        ExpressionAttributeValues: { ':estado': input.estado_cuenta },
+        UpdateExpression: `SET ${asignaciones.join(', ')}`,
+        ConditionExpression: 'attribute_exists(user_id)',
+        ExpressionAttributeValues: valores,
+        ReturnValues: 'ALL_NEW',
       },
-      deps.client,
+      deps.client ?? ddb,
     );
-  }
 
-  const actualizado = await getItem<UsuarioItem>(
-    { TableName: table('usuarios'), Key: { user_id: userId } },
-    deps.client,
-  );
-  if (!actualizado) throw new NotFoundError('Usuario no encontrado.', 'usuario_no_encontrado');
-  return sanitizar(actualizado);
+    const attributes = (resultado.Attributes ?? {}) as Partial<UsuarioItem>;
+    return {
+      user_id: userId,
+      estado_verificacion:
+        attributes.estado_verificacion ?? (cambios.estado_verificacion as EstadoVerificacion),
+      estado_cuenta:
+        attributes.estado_cuenta ?? (cambios.estado_cuenta as EstadoCuenta),
+    };
+  } catch (error) {
+    if (isConditionalCheckFailed(error)) {
+      throw new NotFoundError('El colaborador no existe.', 'usuario_no_encontrado');
+    }
+    throw error;
+  }
 }
