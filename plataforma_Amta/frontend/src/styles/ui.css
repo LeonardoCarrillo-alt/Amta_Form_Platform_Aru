@@ -84,7 +84,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: var(--aru-tactil); /* T3.7: objetivo táctil ≥ 48 px */
   padding: 0 4px;
   border: 0;
   background: none;
@@ -203,4 +203,38 @@ textarea.aru-input {
   background: var(--aru-granate);
   border-radius: 3px;
   transition: width 0.3s ease;
+}
+
+/* Estado de página completa (cargando, error, en construcción) */
+.aru-page-status {
+  max-width: 640px;
+  margin: 48px auto;
+  text-align: center;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-page-status h1 {
+  color: var(--aru-texto);
+}
+
+.aru-page-status .aru-alert {
+  text-align: left;
+}
+
+/* 403 */
+.aru-forbidden h1 {
+  margin: 0 0 8px;
+  font-size: 26px;
+  color: var(--aru-texto);
+}
+
+.aru-forbidden p {
+  margin: 0 0 24px;
+}
+
+.aru-forbidden__code {
+  margin: 0 0 8px !important;
+  font-size: 56px;
+  font-weight: 800;
+  color: var(--aru-granate);
 }

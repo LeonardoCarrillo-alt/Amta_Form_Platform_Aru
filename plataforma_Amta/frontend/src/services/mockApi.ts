@@ -8,6 +8,7 @@
  * mientras está activo, todas las llamadas fallan como si no hubiera conexión.
  */
 import { ApiError } from './api'
+import { mockAddGroup } from './auth/mockAuth'
 import type { PresignedPost } from './s3'
 import type {
   AruApi,
@@ -15,6 +16,7 @@ import type {
   Card,
   CreatedBatch,
   CurrentBatch,
+  Me,
   ResponsePayload,
   SavedResponse,
   UploadUrlRequest,
@@ -70,12 +72,13 @@ interface MockLote {
 }
 
 interface MockDb {
+  usuario: { user_id: string; consentimiento_version: string | null; consentimiento_fecha: string | null } | null
   lote: MockLote | null
   usados: string[]
   respuestas: Record<string, { payload: ResponsePayload; respuesta_id: string }>
 }
 
-const emptyDb = (): MockDb => ({ lote: null, usados: [], respuestas: {} })
+const emptyDb = (): MockDb => ({ usuario: null, lote: null, usados: [], respuestas: {} })
 
 function readDb(): MockDb {
   try {
@@ -116,6 +119,7 @@ export function resetMockApi(): void {
   try {
     localStorage.removeItem(DB_KEY)
     localStorage.removeItem(DOWN_KEY)
+    localStorage.removeItem('aru-mock:sesion')
   } catch {
     // ignorar
   }
@@ -138,6 +142,44 @@ const uuid = () =>
 
 export function createMockApi({ delayMs = DELAY_MS }: { delayMs?: number } = {}): AruApi {
   return {
+    async getMe(): Promise<Me> {
+      await simulateNetwork(delayMs)
+      const db = readDb()
+      if (!db.usuario) {
+        db.usuario = { user_id: uuid(), consentimiento_version: null, consentimiento_fecha: null }
+        writeDb(db)
+      }
+      // Equivale a AdminAddUserToGroup("Collaborators") de la Lambda me.
+      mockAddGroup('Collaborators')
+      const lote = db.lote
+      return {
+        user_id: db.usuario.user_id,
+        grupo: 'Collaborators',
+        variante_dialectal: null,
+        consentimiento_aceptado: Boolean(db.usuario.consentimiento_version),
+        estado_cuenta: 'activo',
+        lote_activo: lote
+          ? {
+              lote_id: lote.lote_id,
+              total: lote.palabra_ids.length,
+              partial: lote.palabra_ids.length < lote.requested_size,
+              indice_actual: lote.indice_actual,
+            }
+          : null,
+      }
+    },
+
+    async postConsent(version: string): Promise<{ fecha: string }> {
+      await simulateNetwork(delayMs)
+      const db = readDb()
+      if (!db.usuario) throw new ApiError(404, 'usuario_no_encontrado')
+      if (db.usuario.consentimiento_version !== version || !db.usuario.consentimiento_fecha) {
+        db.usuario = { ...db.usuario, consentimiento_version: version, consentimiento_fecha: new Date().toISOString() }
+        writeDb(db)
+      }
+      return { fecha: db.usuario.consentimiento_fecha! }
+    },
+
     async getCurrentBatch(): Promise<CurrentBatch | null> {
       await simulateNetwork(delayMs)
       const { lote } = readDb()

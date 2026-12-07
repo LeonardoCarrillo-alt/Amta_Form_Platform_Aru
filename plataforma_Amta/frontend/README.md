@@ -24,13 +24,20 @@ Con la API simulada aparece arriba a la derecha el botón **«API simulada»**. 
 - activar **«Simular API caída»**: todas las llamadas fallan como sin conexión, para comprobar que la tarjeta conserva el texto y el audio y permite reintentar;
 - **reiniciar los datos de prueba**.
 
+## Inicio de sesión
+
+- **Con la API simulada**, el login también es simulado: «Continuar con Google» abre la sesión sin salir de la app. Desde el botón **«API simulada»** se pueden cambiar los grupos de la sesión (Colaborador, Revisor, Administrador) para probar permisos; después hay que pulsar «Aplicar (recargar)».
+- **Con la API real**, se usa Cognito Hosted UI + Google con `aws-amplify` v6. Hacen falta `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_USER_POOL_CLIENT_ID` y `VITE_COGNITO_HOSTED_UI_DOMAIN` (salen de `scripts/load-env.sh`). El login vuelve a la raíz del sitio, que debe coincidir con `CallbackURLs` del App Client (parámetro `FrontendOrigin` del stack). Si hiciera falta otra URL de retorno, se define `VITE_COGNITO_REDIRECT_URL`.
+
 ## Pantallas disponibles
 
-| Ruta | Pantalla |
-|------|----------|
-| `/batch` | 03 · Elegir o continuar lote |
-| `/batch/card` | 04 · Tarjeta de traducción |
-| `/batch/end` | 05 · Fin de lote |
-| `/recorder-demo.html` | Demo aislada del grabador (solo desarrollo) |
-
-Login, consentimiento y rutas protegidas llegan con T3.4.
+| Ruta | Pantalla | Acceso |
+|------|----------|--------|
+| `/login` | 01 · Ingreso con Google | Público |
+| `/consent` | 02 · Consentimiento informado | Collaborators |
+| `/privacy` | 06 · Consentimiento y privacidad | Con sesión |
+| `/batch` | 03 · Elegir o continuar lote | Collaborators con consentimiento |
+| `/batch/card` | 04 · Tarjeta de traducción | Collaborators con consentimiento |
+| `/batch/end` | 05 · Fin de lote | Collaborators con consentimiento |
+| `/admin/*` | Panel (en construcción; un colaborador ve 403) | Admins, Reviewers |
+| `/recorder-demo.html` | Demo aislada del grabador (solo desarrollo) | — |

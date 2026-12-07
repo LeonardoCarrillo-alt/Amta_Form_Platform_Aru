@@ -2,7 +2,7 @@
 
 **Versión:** 1.4  
 **Basado en:** `PRD.md` v1.4 · `specs/requirements.md` v1.4 · `specs/design.md` v1.4  
-**Estado:** T0.1–T0.5, T1.1a, T1.1b, T1.2, T1.4, T1.6, T1.7, T1.8, T2.1–T2.5, T3.1–T3.3, T4.1, T6.1 y T6.2 implementadas y validadas localmente. T1.3 y las nuevas funcionalidades se encuentran implementadas, pendientes de despliegue para su validación end-to-end. Los bloqueos relacionados con los permisos IAM de UploadUrlFunction y el envío de correos de AWS Budgets fueron resueltos mediante decisiones del responsable del proyecto. **Región de despliegue: `us-east-1` (Norte de Virginia).** Evidencia y detalle de los avances en specs/audit.md, sección 11.
+**Estado:** T0.1–T0.5, T1.1a, T1.1b, T1.2, T1.4, T1.6, T1.7, T1.8, T2.1–T2.5, T3.1–T3.7, T4.1, T6.1 y T6.2 implementadas y validadas localmente. T1.3 y las nuevas funcionalidades se encuentran implementadas, pendientes de despliegue para su validación end-to-end. Los bloqueos relacionados con los permisos IAM de UploadUrlFunction y el envío de correos de AWS Budgets fueron resueltos mediante decisiones del responsable del proyecto. **Región de despliegue: `us-east-1` (Norte de Virginia).** Evidencia y detalle de los avances en specs/audit.md, sección 11.
 
 **Equipo:**
 - **SC** — Sebastián Chacón: infraestructura AWS, SAM, Cognito, IAM, S3, CI/CD, monitoreo, costos, despliegue.
@@ -564,6 +564,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T0.1, T1.1a, T1.4, T1.8 |
 | Archivos | `frontend/src/main.tsx`, `frontend/src/routes/`, `frontend/src/features/auth/`, `frontend/src/services/api.ts`, `frontend/src/hooks/useAuth.ts` |
+| Estado | Implementada y probada localmente (modo simulado) — evidencia en `specs/audit.md` §11. Pendiente: login real con Google contra el stack desplegado y prueba en Chrome Android / Safari iOS. |
 
 **Descripción:** Configurar `@aws-amplify/auth` v6. Implementar `LoginPage` (01), `ConsentPage` (02), `PrivacyPage` (06). Implementar `ProtectedRoute`. `api.ts` con token JWT y retry ante 5xx (3 intentos, backoff 1–2–4 s). `useAuth.ts`. Al volver del login, forzar renovación del token con `fetchAuthSession({ forceRefresh: true })` (API de `@aws-amplify/auth` v6 — **no** `Auth.currentAuthenticatedUser()`, que es API de Amplify v5) para incluir el grupo `Collaborators` recién asignado en los claims del JWT.
 
@@ -588,6 +589,7 @@ La tarea incluye:
 | Prioridad | P0 — ruta crítica |
 | Dependencias | T3.4, T3.1, T3.3 |
 | Archivos | `frontend/src/features/batch/`, `frontend/src/features/card/`, `frontend/src/services/idempotency.ts`, `frontend/src/utils/aymara.ts` |
+| Estado | Completada (con API simulada) — evidencia en `specs/audit.md` §11. Pendiente conexión con la API desplegada. |
 
 **Descripción:** `BatchSelectPage` (03) con aviso si `partial: true`. `CardPage` (04) con `CharacterPicker`, `VariantsSection`, `CommentField`, botón Saltar. `BatchEndPage` (05). `idempotency.ts` usando `localStorage` para claves, `respuesta_id` y borradores de texto. IndexedDB para Blob de audio si está disponible en el navegador.
 
@@ -611,6 +613,7 @@ La tarea incluye:
 | Prioridad | P0 — ruta crítica |
 | Dependencias | T3.4, T2.3 |
 | Archivos | `frontend/src/features/recorder/`, `frontend/src/services/s3.ts` |
+| Estado | Completada — evidencia en `specs/audit.md` §11. Pendiente subida real a S3 con el stack desplegado. |
 
 **Descripción:** `AudioRecorder` detecta codec disponible. Estados: `idle → recording → stopped → playing`. Alerta a 25 s, detención automática a 30 s. Mide duración por diferencia de tiempo. Emite `onRecordingReady({ blob, durationSeg, contentType })`. `s3.ts` construye `FormData` con los `fields` de la presigned POST y sube directamente a S3. El Blob se conserva en memoria del componente hasta recibir 201; se persiste en IndexedDB si está disponible antes de la subida.
 
@@ -634,6 +637,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T3.5, T3.6 |
 | Archivos | `frontend/src/styles/tokens.css`, pantallas 01–05 |
+| Estado | Completada — 0 violaciones de axe a 360 px y 1440 px; evidencia en `specs/audit.md` §11. |
 
 **Criterios de aceptación:**
 - Botones ≥ 48 px de alto en móvil.

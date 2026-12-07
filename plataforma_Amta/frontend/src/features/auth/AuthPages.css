@@ -1,0 +1,357 @@
+/* Pantalla 01 — Login */
+.aru-login {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 64px;
+  align-items: center;
+  max-width: 1240px;
+  margin: 8px auto 0;
+}
+
+.aru-login__hero {
+  display: flex;
+  flex-direction: column;
+  min-height: 560px;
+  padding: 40px 40px 36px;
+  border-radius: 20px;
+  background: var(--aru-granate);
+  color: #fff;
+}
+
+.aru-login__eyebrow {
+  margin: 0 0 48px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f6d7a4;
+}
+
+.aru-login__title {
+  margin: 0 0 32px;
+  font-size: 48px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+
+.aru-login__lead {
+  margin: 0 0 40px;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.aru-login__text {
+  margin: 0;
+  max-width: 440px;
+  font-size: 16px;
+  color: #f7e6e9;
+}
+
+.aru-login__franja {
+  margin: auto 0 20px;
+  opacity: 0.9;
+}
+
+.aru-login__quote {
+  margin: 0;
+  font-size: 14px;
+  color: #f7e6e9;
+}
+
+.aru-login__card-body {
+  padding: 28px 32px 32px;
+}
+
+.aru-login__card-title {
+  margin: 0 0 8px;
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.aru-login__card-sub {
+  margin: 0 0 28px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-login__google {
+  color: var(--aru-texto);
+  margin-bottom: 16px;
+}
+
+.aru-login__card-body > .aru-alert {
+  margin: 0 0 16px;
+}
+
+.aru-login__steps-title {
+  margin: 20px 0 16px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.aru-steps,
+.aru-points {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aru-steps li,
+.aru-points li {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.aru-steps li > span:last-child,
+.aru-points li > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.aru-steps strong,
+.aru-points strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.aru-steps li > span:last-child > span,
+.aru-points li > span:last-child > span {
+  font-size: 14px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-steps__n,
+.aru-points__n {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--aru-arena-oscura);
+  color: var(--aru-granate);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.aru-points__n {
+  background: #e3ebf3;
+  color: var(--aru-azul);
+  border-radius: 50%;
+}
+
+.aru-login__note {
+  margin: 28px 0 0;
+  font-size: 13px;
+  color: var(--aru-texto-secundario);
+}
+
+/* Pantalla 02 — Consentimiento */
+.aru-consent {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 64px;
+  max-width: 1160px;
+  margin: 16px auto 0;
+  align-items: start;
+}
+
+.aru-consent__title {
+  margin: 16px 0 20px;
+  font-size: 48px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+}
+
+.aru-consent__lead {
+  margin: 0 0 40px;
+  font-size: 17px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-consent__box {
+  padding: 20px;
+  border-radius: 14px;
+  background: var(--aru-arena-oscura);
+  font-size: 14px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-consent__box p {
+  margin: 0;
+}
+
+.aru-consent__box-title {
+  margin-bottom: 6px !important;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--aru-texto);
+}
+
+.aru-consent__box a,
+.aru-privacy a {
+  color: var(--aru-azul);
+  font-weight: 600;
+}
+
+.aru-consent__card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 28px 32px 28px;
+}
+
+.aru-consent__card-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.aru-consent__card-sub {
+  margin: -8px 0 8px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-check {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  min-height: 48px;
+  padding: 12px 0 4px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.aru-check input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 1px 0 0;
+  accent-color: var(--aru-granate);
+}
+
+.aru-consent__decline {
+  align-self: center;
+}
+
+/* Pantalla 06 — Privacidad */
+.aru-privacy {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+  gap: 48px;
+  max-width: 1160px;
+  margin: 16px auto 0;
+  align-items: start;
+}
+
+.aru-privacy__title {
+  margin: 12px 0 12px;
+  font-size: 36px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.aru-privacy__lead {
+  margin: 0 0 24px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-privacy__points {
+  padding: 24px 28px 28px;
+}
+
+.aru-privacy__aside {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.aru-privacy__identity,
+.aru-privacy__withdraw {
+  padding: 20px;
+  border-radius: 14px;
+  font-size: 14px;
+}
+
+.aru-privacy__identity {
+  background: #fdf1dc;
+  border: 1px solid #f3d7a6;
+}
+
+.aru-privacy__withdraw {
+  background: var(--aru-superficie);
+  border: 1px solid var(--aru-borde);
+}
+
+.aru-privacy__aside h2 {
+  margin: 10px 0 6px;
+  font-size: 16px;
+}
+
+.aru-privacy__aside p {
+  margin: 0;
+  color: var(--aru-texto-secundario);
+}
+
+@media (max-width: 900px) {
+  .aru-login,
+  .aru-consent,
+  .aru-privacy {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    margin-top: 0;
+  }
+  .aru-login__hero {
+    min-height: 0;
+    padding: 8px 0 0;
+    border-radius: 0;
+    background: none;
+    color: var(--aru-texto);
+  }
+  .aru-login__eyebrow {
+    margin-bottom: 12px;
+    color: var(--aru-granate);
+  }
+  .aru-login__title {
+    margin-bottom: 12px;
+    font-size: 32px;
+    line-height: 1.2;
+  }
+  .aru-login__lead {
+    margin-bottom: 8px;
+    font-size: 18px;
+  }
+  .aru-login__text {
+    color: var(--aru-texto-secundario);
+  }
+  .aru-login__franja,
+  .aru-login__quote {
+    display: none;
+  }
+  .aru-login__card-body,
+  .aru-consent__card-body {
+    padding: 20px;
+  }
+  .aru-login__card-title {
+    font-size: 22px;
+  }
+  .aru-consent__title {
+    margin-top: 10px;
+    font-size: 30px;
+  }
+  .aru-consent__lead {
+    margin-bottom: 0;
+  }
+  .aru-consent__box {
+    display: none;
+  }
+  .aru-privacy__title {
+    font-size: 26px;
+  }
+}

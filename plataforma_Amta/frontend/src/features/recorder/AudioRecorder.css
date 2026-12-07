@@ -184,7 +184,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: var(--aru-tactil);
   padding: 0 4px;
   border: 0;
   background: none;

@@ -85,3 +85,34 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+.aru-demo__roles {
+  margin: 10px 0 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--aru-borde);
+  border-radius: 8px;
+}
+
+.aru-demo__roles legend {
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-demo__roles .aru-demo__toggle {
+  min-height: 30px;
+  font-weight: 500;
+}
+
+.aru-demo__roles .aru-demo__toggle input {
+  accent-color: var(--aru-azul);
+}
+
+/* En el celular, el botón va abajo (encima del botón fijo de la tarjeta) para no tapar el encabezado. */
+@media (max-width: 720px) {
+  .aru-demo {
+    top: auto;
+    bottom: 104px;
+    flex-direction: column-reverse;
+  }
+}
