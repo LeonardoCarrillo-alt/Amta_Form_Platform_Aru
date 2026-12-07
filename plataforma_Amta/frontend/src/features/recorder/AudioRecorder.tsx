@@ -123,7 +123,7 @@ export function AudioRecorder({
   else if (status === 'error') statusText = RECORDER_ERROR_MESSAGES[state.code]
 
   return (
-    <section className="aru-recorder" aria-label="Grabación de audio" data-status={status}>
+    <div className="aru-recorder" role="group" aria-label={`Grabación de audio: ${label}`} data-status={status}>
       <span className="aru-recorder__label">{label}</span>
 
       <div className={`aru-recorder__panel${isRecording ? ' is-recording' : ''}${nearLimit ? ' is-near-limit' : ''}`}>
@@ -202,7 +202,7 @@ export function AudioRecorder({
           </div>
         )}
       </div>
-    </section>
+    </div>
   )
 }
 

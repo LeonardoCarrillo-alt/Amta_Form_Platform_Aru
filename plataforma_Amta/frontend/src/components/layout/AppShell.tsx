@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { useOptionalAuth } from '../../hooks/useAuth'
 import '../../styles/ui.css'
 import './AppShell.css'
 
@@ -24,12 +25,24 @@ interface AppShellProps {
   headerExtra?: ReactNode
 }
 
+function UserMenu() {
+  const auth = useOptionalAuth()
+  if (auth?.state.status !== 'signedIn') return null
+  return (
+    <div className="aru-shell__user">
+      <button type="button" className="aru-link" onClick={() => void auth.signOut()}>
+        Cerrar sesión
+      </button>
+    </div>
+  )
+}
+
 export function AppShell({ children, tagline = 'Una lengua viva. Un futuro compartido.', headerExtra }: AppShellProps) {
   return (
     <div className="aru-shell">
       <div className="aru-franja" aria-hidden="true" />
       <header className="aru-shell__header">
-        <Link to="/batch" className="aru-shell__brand" aria-label="Aru, inicio">
+        <Link to="/" className="aru-shell__brand" aria-label="Aru, inicio">
           <Chakana />
           <span className="aru-shell__name">Aru</span>
         </Link>
@@ -40,12 +53,13 @@ export function AppShell({ children, tagline = 'Una lengua viva. Un futuro compa
           <span>Aymara boliviano</span>
         </nav>
         {headerExtra}
+        <UserMenu />
       </header>
       <main className="aru-shell__main">{children}</main>
       <footer className="aru-shell__footer">
         <span>Aru · Una iniciativa para la investigación del aymara</span>
         <span className="aru-shell__footer-links">
-          <span>Privacidad</span>
+          <Link to="/privacy">Privacidad</Link>
           <span aria-hidden="true">·</span>
           <span>Contacto</span>
         </span>

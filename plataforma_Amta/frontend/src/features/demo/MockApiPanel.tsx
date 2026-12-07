@@ -1,5 +1,13 @@
 import { useState } from 'react'
+import { ALL_GROUPS, type Group } from '../../services/auth'
+import { mockGetGroups, mockSetGroups } from '../../services/auth/mockAuth'
 import { isMockApiDown, resetMockApi, setMockApiDown } from '../../services/mockApi'
+
+const GROUP_LABELS: Record<Group, string> = {
+  Collaborators: 'Colaborador',
+  Reviewers: 'Revisor',
+  Admins: 'Administrador',
+}
 import './MockApiPanel.css'
 
 /**
@@ -10,6 +18,13 @@ import './MockApiPanel.css'
 export function MockApiPanel() {
   const [open, setOpen] = useState(false)
   const [down, setDown] = useState(isMockApiDown())
+  const [groups, setGroups] = useState<Group[]>(mockGetGroups())
+
+  const toggleGroup = (group: Group, on: boolean) => {
+    const next = on ? [...groups, group] : groups.filter((g) => g !== group)
+    setGroups(next)
+    mockSetGroups(next)
+  }
 
   return (
     <div className={`aru-demo${open ? ' is-open' : ''}${down ? ' is-down' : ''}`}>
@@ -32,6 +47,18 @@ export function MockApiPanel() {
             />
             Simular API caída (sin conexión)
           </label>
+          <fieldset className="aru-demo__roles">
+            <legend>Grupos de la sesión simulada</legend>
+            {ALL_GROUPS.map((g) => (
+              <label key={g} className="aru-demo__toggle">
+                <input type="checkbox" checked={groups.includes(g)} onChange={(e) => toggleGroup(g, e.target.checked)} />
+                {GROUP_LABELS[g]}
+              </label>
+            ))}
+            <button type="button" className="aru-demo__reset" onClick={() => window.location.reload()}>
+              Aplicar (recargar)
+            </button>
+          </fieldset>
           <button
             type="button"
             className="aru-demo__reset"
@@ -44,7 +71,7 @@ export function MockApiPanel() {
               } catch {
                 // ignorar
               }
-              window.location.assign('/batch')
+              window.location.assign('/')
             }}
           >
             Reiniciar datos de prueba

@@ -9,6 +9,7 @@ import { uploadAudio } from './s3'
 import type {
   AruApi,
   BatchSize,
+  Me,
   CreatedBatch,
   CurrentBatch,
   ResponsePayload,
@@ -107,6 +108,12 @@ function safeJson(text: string): unknown {
 
 /** Implementación real contra API Gateway. */
 export const httpApi: AruApi = {
+  getMe() {
+    return apiRequest<Me>('/me')
+  },
+  postConsent(version: string) {
+    return apiRequest<{ fecha: string }>('/consent', { method: 'POST', body: { version } })
+  },
   async getCurrentBatch() {
     try {
       return await apiRequest<CurrentBatch>('/batches/current')

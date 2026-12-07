@@ -40,3 +40,9 @@ if (typeof globalThis.localStorage === 'undefined') {
     writable: true,
   })
 }
+
+// jsdom no implementa scrollTo/scrollIntoView; la tarjeta los usa al avanzar o mostrar errores.
+if (typeof window !== 'undefined') {
+  window.scrollTo = (() => undefined) as typeof window.scrollTo
+  if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => undefined
+}

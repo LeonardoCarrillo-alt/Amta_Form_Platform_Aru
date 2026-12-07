@@ -1,4 +1,5 @@
 import { BrowserRouter } from 'react-router-dom'
+import { AuthProvider } from './features/auth/AuthProvider'
 import { MockApiPanel } from './features/demo/MockApiPanel'
 import { AppRoutes } from './routes'
 import { isUsingMockApi } from './services/apiContext'
@@ -6,8 +7,10 @@ import { isUsingMockApi } from './services/apiContext'
 function App() {
   return (
     <BrowserRouter>
-      <AppRoutes />
-      {isUsingMockApi && <MockApiPanel />}
+      <AuthProvider>
+        <AppRoutes />
+        {isUsingMockApi && <MockApiPanel />}
+      </AuthProvider>
     </BrowserRouter>
   )
 }

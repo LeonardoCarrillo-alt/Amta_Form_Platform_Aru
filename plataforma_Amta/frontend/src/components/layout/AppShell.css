@@ -18,6 +18,7 @@
 .aru-shell__brand {
   display: inline-flex;
   align-items: center;
+  min-height: var(--aru-tactil);
   gap: 10px;
   color: var(--aru-granate);
   text-decoration: none;
@@ -41,6 +42,23 @@
   font-size: 14px;
   font-weight: 500;
   color: var(--aru-azul);
+}
+
+.aru-shell__user {
+  margin-left: 8px;
+}
+
+.aru-shell__nav + .aru-shell__user {
+  margin-left: 16px;
+}
+
+.aru-shell__user .aru-link {
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.aru-shell__footer-links a {
+  color: inherit;
 }
 
 .aru-shell__main {
@@ -83,10 +101,24 @@
   .aru-shell__nav {
     display: none;
   }
+  .aru-shell__user,
+  .aru-shell__nav + .aru-shell__user {
+    margin-left: auto;
+  }
+  .aru-shell__user .aru-link {
+    font-size: 13px;
+  }
   .aru-shell__main {
     padding: 12px 16px 24px;
   }
   .aru-shell__footer {
+    display: none;
+  }
+}
+
+/* Con sesión iniciada, en pantallas angostas el lema cede su espacio a «Cerrar sesión». */
+@media (max-width: 480px) {
+  .aru-shell__header:has(.aru-shell__user) .aru-shell__tagline {
     display: none;
   }
 }

@@ -77,8 +77,25 @@ export interface SavedResponse {
   ya_existia?: boolean
 }
 
-/** Operaciones que necesitan las pantallas 03–05. */
+/** Respuesta de GET /me (design.md §4.1). */
+export interface Me {
+  user_id: string
+  grupo: string
+  variante_dialectal: string | null
+  consentimiento_aceptado: boolean
+  estado_cuenta: 'activo' | 'suspendido'
+  lote_activo: { lote_id: string; total: number; partial: boolean; indice_actual: number } | null
+}
+
+/** Versión vigente del texto de consentimiento (pantalla 02). */
+export const CONSENT_VERSION = '1.0'
+
+/** Operaciones que necesitan las pantallas del colaborador. */
 export interface AruApi {
+  /** GET /me: crea el usuario en el primer login y asigna el grupo Collaborators. */
+  getMe(): Promise<Me>
+  /** POST /consent { version } → { fecha }. Idempotente por versión. */
+  postConsent(version: string): Promise<{ fecha: string }>
   /** `null` si no hay lote activo (404). */
   getCurrentBatch(): Promise<CurrentBatch | null>
   createBatch(tamano: BatchSize): Promise<CreatedBatch>

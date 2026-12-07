@@ -212,7 +212,7 @@
 }
 
 .aru-variant__remove {
-  min-height: 32px;
+  min-height: var(--aru-tactil);
   font-size: 13px;
   color: var(--aru-texto-secundario);
 }
