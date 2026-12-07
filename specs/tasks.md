@@ -382,7 +382,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T1.2, T1.1a |
 | Archivos | `backend/src/functions/me/`, `backend/template.yaml` |
-| Estado | Implementada localmente con 2 pruebas unitarias. Requiere despliegue/Cognito para validar primer login real. |
+| Estado | Completada (validación local) — 16 pruebas unitarias/integración con DynamoDB Local y grupo de Cognito inyectado; primer login, consentimiento idempotente y perfil verificados. La validación con Cognito real queda pendiente de despliegue. |
 
 **Descripción:** `GET /me` crea el usuario si no existe (busca por GSI `cognito_sub-index`), genera UUID, llama a `AdminAddUserToGroup("Collaborators")`. La respuesta incluye `estado_cuenta`. Nunca retorna `email`, `nombre`, `cognito_sub`. `POST /consent` idempotente por versión.
 

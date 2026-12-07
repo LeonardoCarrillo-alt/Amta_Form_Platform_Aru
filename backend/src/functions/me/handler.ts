@@ -6,12 +6,16 @@ import { z } from 'zod';
 import { extractAuthContext, requireGroup } from '../../lib/auth';
 import { NotFoundError, jsonResponse, toHttpResponse, type HttpResponse } from '../../lib/errors';
 import { parseBody } from '../../lib/validation';
+import { VARIANTES_DIALECTALES } from '../../lib/types';
 import { aceptarConsentimiento, actualizarPerfil, obtenerPerfil, type MeDeps } from './service';
 
-const consentSchema = z.object({ version: z.string().min(1) });
+const consentSchema = z.object({ version: z.string().trim().min(1).max(20) });
+const varianteSchema = z.enum(VARIANTES_DIALECTALES, {
+  errorMap: () => ({ message: `Debe ser una de: ${VARIANTES_DIALECTALES.join(', ')}.` }),
+});
 const perfilSchema = z.object({
-  variante_dialectal: z.string().min(1).optional(),
-  forma_aprendizaje: z.string().min(1).optional(),
+  variante_dialectal: varianteSchema.optional(),
+  forma_aprendizaje: z.string().trim().min(1).max(100).optional(),
 });
 
 interface EventoHttp {
