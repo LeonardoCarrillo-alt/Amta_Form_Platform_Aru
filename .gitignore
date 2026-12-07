@@ -29,3 +29,6 @@ Thumbs.db
 .vscode/
 *.swp
 *~
+
+# Configuración local real (generada/copiada por el desarrollador)
+backend/env.local.json

@@ -25,9 +25,11 @@ import {
   type UpdateCommandInput,
   type UpdateCommandOutput,
 } from '@aws-sdk/lib-dynamodb';
+import { isLocalMode, LOCAL_DYNAMODB_ENDPOINT } from './local';
 import type { NombreTabla } from './types';
 
-const endpoint = process.env.DYNAMODB_ENDPOINT;
+const endpoint =
+  process.env.DYNAMODB_ENDPOINT || (isLocalMode() ? LOCAL_DYNAMODB_ENDPOINT : undefined);
 
 const baseClient = endpoint ? new DynamoDBClient({ endpoint }) : new DynamoDBClient({});
 

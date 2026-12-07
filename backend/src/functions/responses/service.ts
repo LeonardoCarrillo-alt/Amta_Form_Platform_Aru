@@ -56,9 +56,9 @@ export interface GuardarRespuestaResult {
 }
 
 function bucketAudio(deps: ResponsesDeps): string {
-  const bucket = deps.bucket ?? process.env.AUDIO_BUCKET;
+  const bucket = deps.bucket ?? process.env.AUDIO_BUCKET_NAME;
   if (!bucket) {
-    throw new ApiError(500, 'configuracion_incompleta', 'Falta la variable AUDIO_BUCKET.');
+    throw new ApiError(500, 'configuracion_incompleta', 'Falta la variable AUDIO_BUCKET_NAME.');
   }
   return bucket;
 }
