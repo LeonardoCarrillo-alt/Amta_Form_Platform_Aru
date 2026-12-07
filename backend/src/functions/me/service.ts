@@ -3,22 +3,22 @@
  */
 
 import { CognitoIdentityProviderClient, AdminAddUserToGroupCommand } from '@aws-sdk/client-cognito-identity-provider';
-import { ForbiddenError } from '../../lib/errors';
-import { nowIso, getItem, putItem, updateItem, table, type DocumentClient } from '../../lib/dynamo';
+import { ForbiddenError, ValidationError } from '../../lib/errors';
+import { getItem, putItem, updateItem, table, type DocumentClient } from '../../lib/dynamo';
 import { getUsuarioByCognitoSub } from '../../lib/usuarios';
 import type { AuthContext } from '../../lib/auth';
-import type { LoteItem, UsuarioItem } from '../../lib/types';
+import { VARIANTES_DIALECTALES, type LoteItem, type UsuarioItem, type VarianteDialectal } from '../../lib/types';
 
 export interface MeDeps {
   client?: DocumentClient;
   now?: () => Date;
   newId?: () => string;
-  addToGroup?: (cognitoSub: string) => Promise<void>;
+  addToGroup?: (auth: AuthContext) => Promise<void>;
 }
 
 const cognito = new CognitoIdentityProviderClient({});
 
-async function addUserToCollaborators(cognitoSub: string): Promise<void> {
+async function addUserToCollaborators(auth: AuthContext): Promise<void> {
   const userPoolId = process.env.USER_POOL_ID;
   if (!userPoolId) {
     throw new Error('Falta la variable de entorno USER_POOL_ID.');
@@ -26,7 +26,8 @@ async function addUserToCollaborators(cognitoSub: string): Promise<void> {
   await cognito.send(
     new AdminAddUserToGroupCommand({
       UserPoolId: userPoolId,
-      Username: cognitoSub,
+      // En usuarios federados el `sub` no siempre es el username de Cognito.
+      Username: auth.username ?? auth.cognitoSub,
       GroupName: 'Collaborators',
     }),
   );
@@ -76,8 +77,9 @@ async function obtenerOCrearUsuario(
   const id = deps.newId ? deps.newId() : crypto.randomUUID();
   const now = (deps.now ? deps.now() : new Date()).toISOString();
   const usuario = nuevoUsuario(auth.cognitoSub, id, now);
+  // Primero el grupo en Cognito: si falla, no queda un usuario sin grupo.
+  await (deps.addToGroup ?? addUserToCollaborators)(auth);
   await putItem({ TableName: table('usuarios'), Item: usuario, ConditionExpression: 'attribute_not_exists(user_id)' }, client);
-  await (deps.addToGroup ?? addUserToCollaborators)(auth.cognitoSub);
   return { usuario, creado: true };
 }
 
@@ -136,12 +138,21 @@ export async function aceptarConsentimiento(
 
 export async function actualizarPerfil(
   auth: AuthContext,
-  datos: { variante_dialectal?: string; forma_aprendizaje?: string },
+  datos: { variante_dialectal?: VarianteDialectal; forma_aprendizaje?: string },
   deps: MeDeps = {},
 ): Promise<PerfilResponse> {
   const usuario = await getUsuarioByCognitoSub(auth.cognitoSub, deps.client);
   if (!usuario) {
     throw new ForbiddenError('Tu cuenta aún no está registrada.', 'usuario_no_registrado');
+  }
+
+  if (
+    datos.variante_dialectal !== undefined &&
+    !(VARIANTES_DIALECTALES as readonly string[]).includes(datos.variante_dialectal)
+  ) {
+    throw new ValidationError('Datos de entrada inválidos.', {
+      variante_dialectal: `Debe ser una de: ${VARIANTES_DIALECTALES.join(', ')}.`,
+    });
   }
 
   const sets: string[] = [];
@@ -151,8 +162,14 @@ export async function actualizarPerfil(
     values[':variante'] = datos.variante_dialectal;
   }
   if (datos.forma_aprendizaje !== undefined) {
+    const forma = datos.forma_aprendizaje.trim();
+    if (!forma) {
+      throw new ValidationError('Datos de entrada inválidos.', {
+        forma_aprendizaje: 'No puede estar vacío.',
+      });
+    }
     sets.push('forma_aprendizaje = :forma');
-    values[':forma'] = datos.forma_aprendizaje;
+    values[':forma'] = forma;
   }
   if (sets.length > 0) {
     await updateItem(
