@@ -78,8 +78,9 @@ export function createMockAuth(kind: 'mock' | 'local' = 'mock'): AuthService {
       if (!s.signedIn) return signedOutSession
       return { signedIn: true, idToken: kind === 'local' ? null : 'mock-id-token', groups: s.groups }
     },
-    async signIn() {
-      write({ signedIn: true, groups: kind === 'local' ? ['Collaborators'] : [] })
+    async signIn(asGroups?: Group[]) {
+      const groups = asGroups ?? (kind === 'local' ? ['Collaborators'] : [])
+      write({ signedIn: true, groups: groups.filter((g) => ALL_GROUPS.includes(g)) })
       window.location.assign('/')
     },
     async signOut() {

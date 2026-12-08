@@ -17,7 +17,8 @@ export interface AuthService {
    */
   getSession(options?: { forceRefresh?: boolean }): Promise<AuthSession>
   /** Redirige al Hosted UI de Cognito → Google. */
-  signIn(): Promise<void>
+  /** `asGroups` solo lo usan las sesiones simuladas/locales (botones de demo del login). */
+  signIn(asGroups?: Group[]): Promise<void>
   /** Cierra la sesión (en Cognito, también en el Hosted UI). */
   signOut(): Promise<void>
 }

@@ -355,3 +355,24 @@
     font-size: 26px;
   }
 }
+
+.aru-login__demo {
+  margin-top: 16px;
+  padding: 12px 16px 16px;
+  border: 1px dashed var(--aru-borde);
+  border-radius: 12px;
+}
+.aru-login__demo-title {
+  margin: 0 0 10px;
+  font-size: 0.875rem;
+  color: var(--aru-texto-secundario);
+}
+.aru-login__demo-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.aru-login__demo-roles .aru-btn {
+  flex: 1 1 120px;
+  min-height: var(--aru-tactil, 48px);
+}
