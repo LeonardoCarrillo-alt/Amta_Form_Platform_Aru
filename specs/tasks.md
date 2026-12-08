@@ -660,7 +660,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T3.3 |
 | Archivos | `backend/src/functions/reviews/`, `backend/src/lib/verification.ts` |
-| Estado | Implementada localmente con 2 pruebas unitarias (reserva y validación de rechazo). Las pruebas de concurrencia/transiciones completas quedan pendientes. |
+| Estado | Completada (validación local) — 16 pruebas unitarias de concurrencia, transiciones de contadores, re-revisión, verificación 20/18, búsqueda por frase y desnormalización de `texto_es`. Las rutas HTTP están en `template.yaml`; la validación con DynamoDB/AWS real queda pendiente de despliegue. |
 
 **Descripción:** `GET /review/next` con `UpdateItem` condicional que incluye `estado_revision = "pendiente"` en la condición (evita reservar muestra ya revisada desde que fue leída del GSI). Reintentos hasta 3 veces. `POST /reviews/{id}/reserve` para re-revisión (sin restricción de `estado_revision` previo). `POST /reviews` con actualización de contadores según transición de estado, y actualización de contadores de verificación (`primeras_revisiones_completadas`, `primeras_aprobadas`) usando `orden_colaborador`, `ciclo_verificacion` y `contada_en_verificacion` para garantizar que cada respuesta se contabilice una sola vez en el ciclo correcto. `evaluarVerificacion` evalúa cuando `primeras_revisiones_completadas == 20`. `GET /reviews` con paginación, filtros, y `busqueda_frase` como FilterExpression sobre `texto_es` (campo desnormalizado en `Revisiones`, GSI `revisor_id-fecha-index` proyección ALL).
 
@@ -690,6 +690,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T3.4, T4.1 |
 | Archivos | `frontend/src/features/admin/audit/` |
+| Estado | Completada (validación local) — pruebas de UI para rechazo bloqueado sin motivo/comentario, atajos A/R/Espacio, 204, re-revisión y Speaker_UUID visible. Validación con backend real y Android pendiente de despliegue. |
 
 **Criterios de aceptación:**
 - Botón Rechazar deshabilitado sin motivo y comentario.
@@ -712,6 +713,7 @@ La tarea incluye:
 | Prioridad | P1 |
 | Dependencias | T3.4, T4.1 |
 | Archivos | `frontend/src/features/admin/history/` |
+| Estado | Completada (validación local) — filtros combinados por revisor/decisión, línea de tiempo cronológica, aviso de rendimiento y exportación CSV de todas las páginas filtradas. Validación con backend real pendiente de despliegue. |
 
 **Descripción:** Tabla paginada con filtros. Campo de búsqueda por texto de frase (con aviso de rendimiento). Panel de detalle con línea de tiempo. Resumen por revisor. Exportar CSV del historial filtrado.
 

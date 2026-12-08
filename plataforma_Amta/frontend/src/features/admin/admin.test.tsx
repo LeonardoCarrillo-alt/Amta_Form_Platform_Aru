@@ -245,4 +245,30 @@ describe('T4.3 Historial', () => {
     expect(textos[0]).toMatch(/rechazó/)
     expect(textos[1]).toMatch(/aprobó/)
   })
+
+  it('filtra por revisor y decisión de forma combinada', async () => {
+    const rev = (id: string, revisor: string, decision: 'aprobada' | 'rechazada') => ({
+      revision_id: id,
+      respuesta_id: `resp-${id}`,
+      revisor_id: revisor,
+      decision,
+      tipo_revision: 'manual' as const,
+      fecha: '2026-11-14T10:00:00Z',
+      texto_es: '¿Dónde está tu casa?',
+    })
+    const listReviews = vi.fn().mockResolvedValue({
+      items: [rev('1', 'rev-lucia', 'aprobada'), rev('2', 'rev-fernando', 'rechazada')],
+      next_token: null,
+    })
+    renderWith(<HistoryPage />, { listReviews })
+    await screen.findAllByText('¿Dónde está tu casa?')
+
+    fireEvent.change(screen.getByLabelText('Revisor'), { target: { value: 'rev-fernando' } })
+    fireEvent.change(screen.getByLabelText('Decisión'), { target: { value: 'rechazada' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Filtrar' })))
+
+    expect(listReviews).toHaveBeenLastCalledWith(
+      expect.objectContaining({ revisor_id: 'rev-fernando', decision: 'rechazada' }),
+    )
+  })
 })

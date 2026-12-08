@@ -195,16 +195,21 @@ async function actualizarContadoresUsuario(
   deps: ReviewsDeps,
 ): Promise<void> {
   if (decision === 'aprobada' && estadoAnterior !== 'aprobada') {
-    await updateItem(
-      {
-        TableName: table('usuarios'),
-        Key: { user_id: respuesta.speaker_uuid },
-        UpdateExpression:
-          'SET total_aprobados = if_not_exists(total_aprobados, :cero) + :uno',
-        ExpressionAttributeValues: { ':cero': 0, ':uno': 1 },
-      },
-      deps.client,
-    );
+    try {
+      await updateItem(
+        {
+          TableName: table('usuarios'),
+          Key: { user_id: respuesta.speaker_uuid },
+          UpdateExpression:
+            'SET total_aprobados = if_not_exists(total_aprobados, :cero) + :uno',
+          ConditionExpression: 'attribute_exists(user_id)',
+          ExpressionAttributeValues: { ':cero': 0, ':uno': 1 },
+        },
+        deps.client,
+      );
+    } catch (error) {
+      if (!isConditionalCheckFailed(error)) throw error;
+    }
   } else if (decision === 'rechazada' && estadoAnterior === 'aprobada') {
     try {
       await updateItem(
@@ -212,7 +217,7 @@ async function actualizarContadoresUsuario(
           TableName: table('usuarios'),
           Key: { user_id: respuesta.speaker_uuid },
           UpdateExpression: 'SET total_aprobados = total_aprobados - :uno',
-          ConditionExpression: 'total_aprobados >= :uno',
+          ConditionExpression: 'attribute_exists(user_id) AND total_aprobados >= :uno',
           ExpressionAttributeValues: { ':uno': 1 },
         },
         deps.client,
@@ -228,7 +233,7 @@ async function actualizarVerificacion(
   decision: DecisionRevision,
   deps: ReviewsDeps,
 ): Promise<void> {
-  if ((respuesta.orden_colaborador ?? 0) > 20 || respuesta.contada_en_verificacion) return;
+  if (!respuesta.orden_colaborador || respuesta.orden_colaborador > 20 || respuesta.contada_en_verificacion) return;
 
   const usuario = await getItem<UsuarioItem>(
     { TableName: table('usuarios'), Key: { user_id: respuesta.speaker_uuid } },

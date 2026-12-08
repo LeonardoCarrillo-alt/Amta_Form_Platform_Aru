@@ -50,6 +50,7 @@ export function HistoryPage() {
   const [selected, setSelected] = useState<Revision | null>(null)
   const [timeline, setTimeline] = useState<Revision[] | null>(null)
   const [knownRevisores, setKnownRevisores] = useState<string[]>([])
+  const [exporting, setExporting] = useState(false)
 
   const load = useCallback(
     async (append: string | null = null) => {
@@ -96,22 +97,44 @@ export function HistoryPage() {
     return [...map.entries()].sort((a, b) => b[1].aprobadas + b[1].rechazadas - (a[1].aprobadas + a[1].rechazadas))
   }, [items])
 
-  const exportCsv = () => {
-    const header = ['revision_id', 'respuesta_id', 'revisor', 'decision', 'motivo', 'comentario', 'estado_anterior', 'categoria', 'texto_es', 'fecha']
-    const rows = items.map((r) =>
-      [r.revision_id, r.respuesta_id, revisorLabel(r.revisor_id), r.decision, r.motivo ?? '', r.comentario ?? '', r.estado_anterior ?? '', r.categoria ?? '', r.texto_es ?? '', r.fecha]
-        .map(csvCell)
-        .join(','),
-    )
-    const blob = new Blob([[header.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `historial-revisiones-${new Date().toISOString().slice(0, 10)}.csv`
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  const exportCsv = async () => {
+    if (items.length === 0 || exporting) return
+    setExporting(true)
+    setError(null)
+    try {
+      // El CSV debe respetar los filtros de la pantalla, no solo la página cargada.
+      let todas = [...items]
+      let token = nextToken
+      while (token) {
+        const page = await api.listReviews({
+          ...toQuery(filters),
+          limit: 100,
+          next_token: token,
+        })
+        todas = [...todas, ...page.items]
+        token = page.next_token
+      }
+
+      const header = ['revision_id', 'respuesta_id', 'revisor', 'decision', 'motivo', 'comentario', 'estado_anterior', 'categoria', 'texto_es', 'fecha']
+      const rows = todas.map((r) =>
+        [r.revision_id, r.respuesta_id, revisorLabel(r.revisor_id), r.decision, r.motivo ?? '', r.comentario ?? '', r.estado_anterior ?? '', r.categoria ?? '', r.texto_es ?? '', r.fecha]
+          .map(csvCell)
+          .join(','),
+      )
+      const blob = new Blob([[header.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `historial-revisiones-${new Date().toISOString().slice(0, 10)}.csv`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (e) {
+      setError(adminErrorMessage(e, 'No pudimos exportar el historial.'))
+    } finally {
+      setExporting(false)
+    }
   }
 
   const set = <K extends keyof Filters>(key: K, value: Filters[K]) => setDraft((d) => ({ ...d, [key]: value }))
@@ -121,8 +144,8 @@ export function HistoryPage() {
       title="Historial de revisiones"
       subtitle="Consulta quién revisó cada muestra, su decisión y sus comentarios."
       actions={
-        <button type="button" className="aru-btn aru-btn--primary" onClick={exportCsv} disabled={items.length === 0}>
-          Exportar CSV
+        <button type="button" className="aru-btn aru-btn--primary" onClick={() => void exportCsv()} disabled={items.length === 0 || exporting}>
+          {exporting ? 'Exportando…' : 'Exportar CSV'}
         </button>
       }
     >
