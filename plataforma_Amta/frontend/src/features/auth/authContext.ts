@@ -11,7 +11,7 @@ export type AuthState =
 
 export interface AuthContextValue {
   state: AuthState
-  signIn: () => Promise<void>
+  signIn: (asGroups?: Group[]) => Promise<void>
   signOut: () => Promise<void>
   /** POST /consent con la versión vigente y marca el consentimiento como aceptado. */
   acceptConsent: () => Promise<void>

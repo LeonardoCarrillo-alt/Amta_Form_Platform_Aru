@@ -29,6 +29,14 @@ Con la API simulada aparece arriba a la derecha el botón **«API simulada»**. 
 - **Con la API simulada**, el login también es simulado: «Continuar con Google» abre la sesión sin salir de la app. Desde el botón **«API simulada»** se pueden cambiar los grupos de la sesión (Colaborador, Revisor, Administrador) para probar permisos; después hay que pulsar «Aplicar (recargar)».
 - **Con la API real**, se usa Cognito Hosted UI + Google con `aws-amplify` v6. Hacen falta `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_USER_POOL_CLIENT_ID` y `VITE_COGNITO_HOSTED_UI_DOMAIN` (salen de `scripts/load-env.sh`). El login vuelve a la raíz del sitio, que debe coincidir con `CallbackURLs` del App Client (parámetro `FrontendOrigin` del stack). Si hiciera falta otra URL de retorno, se define `VITE_COGNITO_REDIRECT_URL`.
 
+## Backend local (SAM Local, `scripts/local/`)
+
+Con `scripts/local/run-frontend.sh` el `.env.local` apunta a `http://127.0.0.1:8080/api` sin variables de Cognito. En ese caso el frontend entra en **modo de sesión local** (también se fuerza con `VITE_AUTH_MODE=local`):
+
+- «Continuar con Google» abre una sesión local sin Cognito, con un `sub` aleatorio guardado en el navegador;
+- cada llamada envía las cabeceras `x-local-sub` y `x-local-groups`, que el backend solo acepta con `ENVIRONMENT=local` y `AWS_SAM_LOCAL`;
+- el botón **«Sesión local»** (arriba a la derecha) permite cambiar los grupos (Colaborador, Revisor, Administrador) para probar el panel.
+
 ## Pantallas disponibles
 
 | Ruta | Pantalla | Acceso |
@@ -39,5 +47,11 @@ Con la API simulada aparece arriba a la derecha el botón **«API simulada»**. 
 | `/batch` | 03 · Elegir o continuar lote | Collaborators con consentimiento |
 | `/batch/card` | 04 · Tarjeta de traducción | Collaborators con consentimiento |
 | `/batch/end` | 05 · Fin de lote | Collaborators con consentimiento |
-| `/admin/*` | Panel (en construcción; un colaborador ve 403) | Admins, Reviewers |
+| `/admin/dashboard` | 07 · Dashboard de monitoreo | Admins |
+| `/admin/audit` | 08 · Auditoría rápida (atajos A / R / Espacio; `?respuesta=ID` para re-revisar) | Reviewers, Admins |
+| `/admin/history` | 12 · Historial de revisiones | Reviewers, Admins |
+| `/admin/lexicon` | 09 · Banco de frases (importar CSV/Excel, agregar, excluir) | Admins |
+| `/admin/users` | 10 · Colaboradores (sin datos personales) | Admins |
+| `/admin/export` | 11 · Exportar dataset (CSV/JSONL, consulta cada 5 s) | Admins |
+| `/admin` | Redirige a la primera sección permitida; un colaborador ve 403 | Admins, Reviewers |
 | `/recorder-demo.html` | Demo aislada del grabador (solo desarrollo) | — |
