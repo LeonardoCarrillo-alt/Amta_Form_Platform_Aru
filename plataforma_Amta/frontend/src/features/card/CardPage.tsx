@@ -10,6 +10,7 @@ import {
   getIdempotencyKey,
   getRespuestaId,
   loadDraft,
+  newUuid,
   saveDraft,
   type CardDraft,
 } from '../../services/idempotency'
@@ -149,9 +150,14 @@ interface CardEditorProps {
 
 function CardEditor({ batch, card, offline, onSaved }: CardEditorProps) {
   const api = useApi()
-  const [draft, setDraft] = useState<CardDraft>(
-    () => loadDraft(batch.lote_id, batch.indice_actual) ?? emptyDraft(),
-  )
+  const [draft, setDraft] = useState<CardDraft>(() => {
+    const base = loadDraft(batch.lote_id, batch.indice_actual) ?? emptyDraft()
+    // El frame 04 muestra la sección de variantes abierta con un campo.
+    if (base.variantesAbiertas && base.variantes.length === 0) {
+      return { ...base, variantes: [{ id: newUuid(), texto: '', region: '' }] }
+    }
+    return base
+  })
   const [recording, setRecording] = useState<RecordingResult | null>(null)
   const [restoredRecording, setRestoredRecording] = useState<RecordingResult | null>(null)
   const [variantRecordings, setVariantRecordings] = useState<Record<string, RecordingResult | null>>({})
@@ -368,12 +374,12 @@ function CardEditor({ batch, card, offline, onSaved }: CardEditorProps) {
                   <span className="aru-chip">{card.categoria}</span>
                   {hasDraftContent && (
                     <span className="aru-translation-card__saved" role="status">
-                      ✓ Borrador guardado
+                      ✓ Guardado
                     </span>
                   )}
                 </div>
 
-                <p className="aru-label">Español</p>
+                <p className="aru-label aru-translation-card__es-label">Español</p>
                 <p className="aru-translation-card__es" lang="es">
                   {card.texto_es}
                 </p>
@@ -478,7 +484,7 @@ function CardEditor({ batch, card, offline, onSaved }: CardEditorProps) {
               {saving !== 'save' && <span aria-hidden="true">→</span>}
             </button>
             <p id="guardar-ayuda" className="aru-card-page__hint">
-              {missing || 'Se enviarán el texto, el audio y tus comentarios.'}
+              {missing || 'Tu aporte se guarda de forma segura.'}
             </p>
           </div>
         </div>

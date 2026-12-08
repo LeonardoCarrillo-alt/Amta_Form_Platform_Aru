@@ -18,7 +18,7 @@ export const emptyDraft = (): CardDraft => ({
   traduccion: '',
   variantes: [],
   comentario: '',
-  variantesAbiertas: false,
+  variantesAbiertas: true,
 })
 
 export function newUuid(): string {

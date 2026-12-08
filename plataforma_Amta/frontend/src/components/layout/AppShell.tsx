@@ -19,8 +19,10 @@ export function Chakana({ size = 28 }: { size?: number }) {
 
 interface AppShellProps {
   children: ReactNode
-  /** Texto corto junto al logo (en móvil). */
+  /** Texto corto junto al logo en móvil. */
   tagline?: string
+  /** Texto de escritorio; por defecto el lema largo del Figma. */
+  desktopTagline?: string
   /** Contenido extra a la derecha del encabezado. */
   headerExtra?: ReactNode
 }
@@ -30,14 +32,35 @@ function UserMenu() {
   if (auth?.state.status !== 'signedIn') return null
   return (
     <div className="aru-shell__user">
-      <button type="button" className="aru-link" onClick={() => void auth.signOut()}>
-        Cerrar sesión
+      <button
+        type="button"
+        className="aru-link aru-shell__logout"
+        onClick={() => void auth.signOut()}
+        aria-label="Cerrar sesión"
+        title="Cerrar sesión"
+      >
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <path
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 8l-4 4 4 4M6 12h10"
+          />
+        </svg>
+        <span className="aru-shell__logout-text">Cerrar sesión</span>
       </button>
     </div>
   )
 }
 
-export function AppShell({ children, tagline = 'Una lengua viva. Un futuro compartido.', headerExtra }: AppShellProps) {
+export function AppShell({
+  children,
+  tagline = 'Una lengua viva. Un futuro compartido.',
+  desktopTagline = 'Una lengua viva. Un futuro compartido.',
+  headerExtra,
+}: AppShellProps) {
   return (
     <div className="aru-shell">
       <div className="aru-franja" aria-hidden="true" />
@@ -46,11 +69,15 @@ export function AppShell({ children, tagline = 'Una lengua viva. Un futuro compa
           <Chakana />
           <span className="aru-shell__name">Aru</span>
         </Link>
-        <span className="aru-shell__tagline">{tagline}</span>
-        <nav className="aru-shell__nav" aria-label="Idiomas">
+        <span className="aru-shell__tagline aru-shell__tagline--desktop">{desktopTagline}</span>
+        <span className="aru-shell__tagline aru-shell__tagline--mobile">{tagline}</span>
+        <nav className="aru-shell__nav" aria-label="Navegación principal">
           <span>Español</span>
           <span aria-hidden="true">/</span>
           <span>Aymara boliviano</span>
+          <Link to="/privacy" className="aru-shell__help">
+            Ayuda
+          </Link>
         </nav>
         {headerExtra}
         <UserMenu />

@@ -214,3 +214,34 @@
     transition: none;
   }
 }
+
+/* Variante compacta del frame 04: micrófono + duración, sin onda. */
+.aru-recorder--compact {
+  gap: 4px;
+}
+
+.aru-recorder--compact .aru-recorder__label,
+.aru-recorder--compact .aru-recorder__wave,
+.aru-recorder--compact .aru-recorder__status {
+  display: none;
+}
+
+.aru-recorder--compact .aru-recorder__panel {
+  min-height: 48px;
+  padding: 6px 12px;
+}
+
+.aru-recorder--compact .aru-recorder__main {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+}
+
+.aru-recorder--compact .aru-recorder__time {
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.aru-recorder--compact .aru-recorder__footer {
+  justify-content: flex-start;
+}

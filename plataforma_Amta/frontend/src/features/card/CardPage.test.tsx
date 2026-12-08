@@ -60,7 +60,6 @@ describe('<CardPage />', () => {
     await screen.findByText('Buenos días.')
     fireEvent.change(screen.getByLabelText('Traducción en aymara'), { target: { value: 'Aski urukipana' } })
     fireEvent.click(screen.getByRole('button', { name: 'Grabar (principal)' }))
-    fireEvent.click(screen.getByRole('button', { name: /Agregar otra traducción o variante/ }))
     fireEvent.change(screen.getByPlaceholderText('Escribe la variante en aymara'), { target: { value: 'Aski uru' } })
     fireEvent.change(screen.getByLabelText('Región de la variante'), { target: { value: 'Oruro' } })
     fireEvent.change(screen.getByLabelText(/Comentario o sugerencia/), { target: { value: 'Se usa en la mañana' } })

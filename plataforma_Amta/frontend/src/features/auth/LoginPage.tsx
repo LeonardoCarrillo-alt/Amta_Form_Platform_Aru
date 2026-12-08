@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { AppShell } from '../../components/layout/AppShell'
 import { useAuth } from '../../hooks/useAuth'
+import { useMediaQuery } from '../../hooks/useMediaQuery'
 import './AuthPages.css'
 
 const PASOS = [
@@ -23,6 +24,7 @@ export function LoginPage() {
   const { state, signIn } = useAuth()
   const [redirecting, setRedirecting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const isMobile = useMediaQuery('(max-width: 900px)')
 
   if (state.status === 'signedIn') return <Navigate to="/" replace />
 
@@ -35,6 +37,77 @@ export function LoginPage() {
       setRedirecting(false)
       setError('No pudimos abrir el inicio de sesión con Google. Inténtalo de nuevo.')
     }
+  }
+
+  const googleButton = (
+    <button
+      type="button"
+      className="aru-btn aru-btn--secondary aru-btn--block aru-login__google"
+      onClick={() => void start()}
+      disabled={redirecting || state.status === 'loading' || state.status === 'unconfigured'}
+    >
+      <GoogleIcon />
+      {redirecting ? 'Abriendo Google…' : 'Continuar con Google'}
+    </button>
+  )
+
+  const alerts = (
+    <>
+      {state.status === 'unconfigured' && (
+        <p className="aru-alert aru-alert--warning" role="alert">
+          El inicio de sesión todavía no está configurado en este entorno.
+        </p>
+      )}
+      {(error || state.status === 'error') && (
+        <p className="aru-alert aru-alert--error" role="alert">
+          {error ?? (state.status === 'error' ? state.message : '')}
+        </p>
+      )}
+    </>
+  )
+
+  if (isMobile) {
+    return (
+      <AppShell tagline="Aymara boliviano">
+        <div className="aru-login aru-login--mobile">
+          <section className="aru-login__hero">
+            <p className="aru-login__eyebrow">Tu voz abre camino</p>
+            <h1 className="aru-login__title">Ayúdanos a enseñarle aymara a la IA</h1>
+            <p className="aru-login__text">
+              Comparte tu lengua, por escrito y con tu voz. Cada frase suma.
+            </p>
+          </section>
+
+          <section className="aru-card aru-card--franja aru-login__card" aria-labelledby="login-titulo">
+            <div className="aru-login__card-body">
+              <h2 id="login-titulo" className="aru-login__card-title">
+                Comienza a colaborar
+              </h2>
+              {googleButton}
+              {alerts}
+
+              <h3 className="aru-login__steps-title">Así de sencillo</h3>
+              <ol className="aru-steps">
+                {PASOS.map((p) => (
+                  <li key={p.n}>
+                    <span className="aru-steps__n" aria-hidden="true">
+                      {p.n}
+                    </span>
+                    <span>
+                      <strong>{p.titulo}</strong>
+                      <span>{p.texto}</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </section>
+
+          <p className="aru-login__mobile-note">Para hablantes de aymara boliviano.</p>
+          <p className="aru-login__mobile-note">Tu identidad será anónima.</p>
+        </div>
+      </AppShell>
+    )
   }
 
   return (
@@ -64,26 +137,8 @@ export function LoginPage() {
             </h2>
             <p className="aru-login__card-sub">Colaborar toma solo unos minutos.</p>
 
-            <button
-              type="button"
-              className="aru-btn aru-btn--secondary aru-btn--block aru-login__google"
-              onClick={() => void start()}
-              disabled={redirecting || state.status === 'loading' || state.status === 'unconfigured'}
-            >
-              <GoogleIcon />
-              {redirecting ? 'Abriendo Google…' : 'Continuar con Google'}
-            </button>
-
-            {state.status === 'unconfigured' && (
-              <p className="aru-alert aru-alert--warning" role="alert">
-                El inicio de sesión todavía no está configurado en este entorno.
-              </p>
-            )}
-            {(error || state.status === 'error') && (
-              <p className="aru-alert aru-alert--error" role="alert">
-                {error ?? (state.status === 'error' ? state.message : '')}
-              </p>
-            )}
+            {googleButton}
+            {alerts}
 
             <h3 className="aru-login__steps-title">Tres pasos, un gran aporte</h3>
             <ol className="aru-steps">

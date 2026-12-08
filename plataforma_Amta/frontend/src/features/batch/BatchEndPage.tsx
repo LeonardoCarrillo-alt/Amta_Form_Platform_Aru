@@ -3,9 +3,12 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { AppShell } from '../../components/layout/AppShell'
 import { ApiError } from '../../services/api'
 import { useApi } from '../../services/apiContext'
-import { BATCH_SIZES, type BatchSize } from '../../services/types'
+import { type BatchSize } from '../../services/types'
+import { useMediaQuery } from '../../hooks/useMediaQuery'
 import { loadLastSummary, type BatchSummary } from './batchStorage'
 import './BatchPages.css'
+
+const NEXT_SIZES: BatchSize[] = [10, 20, 50]
 
 export function BatchEndPage() {
   const api = useApi()
@@ -16,6 +19,7 @@ export function BatchEndPage() {
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [exited, setExited] = useState(false)
+  const isMobile = useMediaQuery('(max-width: 900px)')
 
   const another = async () => {
     setCreating(true)
@@ -34,7 +38,7 @@ export function BatchEndPage() {
   }
 
   return (
-    <AppShell tagline="Gracias por tu aporte">
+    <AppShell tagline="Juntos hacemos Aru">
       <div className="aru-end">
         <div className="aru-end__intro">
           <div className="aru-end__check" aria-hidden="true">
@@ -44,7 +48,9 @@ export function BatchEndPage() {
           </div>
           <h1 className="aru-end__title">¡Jallalla! Terminaste</h1>
           <p className="aru-end__text">
-            Tu voz ayuda a construir el futuro del aymara. Gracias por ser parte de este esfuerzo compartido.
+            {isMobile
+              ? 'Tu voz ayuda a construir el futuro del aymara. Gracias por ser parte.'
+              : 'Tu voz ayuda a construir el futuro del aymara. Gracias por ser parte de este esfuerzo compartido.'}
           </p>
 
           <div className="aru-card aru-card--franja aru-end__summary">
@@ -84,9 +90,13 @@ export function BatchEndPage() {
             <>
               <p className="aru-eyebrow">Cada frase cuenta</p>
               <h2 className="aru-end__next-title">¿Seguir colaborando?</h2>
-              <p className="aru-end__next-text">Elige un nuevo lote. Puedes volver siempre que quieras.</p>
+              <p className="aru-end__next-text">
+                {isMobile
+                  ? 'Elige un nuevo lote, a tu ritmo.'
+                  : 'Elige un nuevo lote. Puedes volver siempre que quieras.'}
+              </p>
               <div className="aru-end__sizes" role="radiogroup" aria-label="Tamaño del nuevo lote">
-                {BATCH_SIZES.map((n) => (
+                {NEXT_SIZES.map((n) => (
                   <button
                     key={n}
                     type="button"

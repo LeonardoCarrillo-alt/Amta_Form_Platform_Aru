@@ -18,6 +18,8 @@ export interface AudioRecorderProps {
   initialRecording?: RecordingResult | null
   /** Etiqueta visible encima del grabador. */
   label?: string
+  /** Variante compacta para la fila de variante del frame 04. */
+  compact?: boolean
   /** Desactiva el grabador (p. ej. mientras se envía la tarjeta). */
   disabled?: boolean
   maxSeconds?: number
@@ -69,6 +71,7 @@ export function AudioRecorder({
   onReset,
   initialRecording = null,
   label = 'Tu pronunciación',
+  compact = false,
   disabled = false,
   maxSeconds = MAX_SECONDS,
   warningSeconds = WARNING_SECONDS,
@@ -123,7 +126,12 @@ export function AudioRecorder({
   else if (status === 'error') statusText = RECORDER_ERROR_MESSAGES[state.code]
 
   return (
-    <div className="aru-recorder" role="group" aria-label={`Grabación de audio: ${label}`} data-status={status}>
+    <div
+      className={`aru-recorder${compact ? ' aru-recorder--compact' : ''}`}
+      role="group"
+      aria-label={`Grabación de audio: ${label}`}
+      data-status={status}
+    >
       <span className="aru-recorder__label">{label}</span>
 
       <div className={`aru-recorder__panel${isRecording ? ' is-recording' : ''}${nearLimit ? ' is-near-limit' : ''}`}>
