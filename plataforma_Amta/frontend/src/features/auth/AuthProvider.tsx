@@ -60,9 +60,9 @@ export function AuthProvider({ children, auth = defaultAuth }: AuthProviderProps
     () => ({
       state,
       reload: load,
-      async signIn() {
+      async signIn(asGroups) {
         if (!auth) return
-        await auth.signIn()
+        await auth.signIn(asGroups)
       },
       async signOut() {
         if (!auth) return

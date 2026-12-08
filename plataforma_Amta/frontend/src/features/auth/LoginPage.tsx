@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { AppShell } from '../../components/layout/AppShell'
 import { useAuth } from '../../hooks/useAuth'
+import { defaultAuth, type Group } from '../../services/auth'
 import './AuthPages.css'
 
 const PASOS = [
@@ -9,6 +10,14 @@ const PASOS = [
   { n: '02', titulo: 'Escribe', texto: 'Tu traducción al aymara.' },
   { n: '03', titulo: 'Graba', texto: 'Dale voz a tus palabras.' },
 ]
+
+/** Solo sin Cognito (API simulada o SAM Local): entrar directamente con un rol. */
+const DEMO_ROLES: { label: string; groups: Group[] }[] = [
+  { label: 'Colaborador', groups: [] },
+  { label: 'Revisor', groups: ['Reviewers'] },
+  { label: 'Administrador', groups: ['Admins', 'Reviewers'] },
+]
+const isDemoAuth = defaultAuth?.kind === 'mock' || defaultAuth?.kind === 'local'
 
 const GoogleIcon = () => (
   <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
@@ -26,11 +35,11 @@ export function LoginPage() {
 
   if (state.status === 'signedIn') return <Navigate to="/" replace />
 
-  const start = async () => {
+  const start = async (asGroups?: Group[]) => {
     setRedirecting(true)
     setError(null)
     try {
-      await signIn()
+      await signIn(asGroups)
     } catch {
       setRedirecting(false)
       setError('No pudimos abrir el inicio de sesión con Google. Inténtalo de nuevo.')
@@ -73,6 +82,27 @@ export function LoginPage() {
               <GoogleIcon />
               {redirecting ? 'Abriendo Google…' : 'Continuar con Google'}
             </button>
+
+            {isDemoAuth && (
+              <div className="aru-login__demo" role="group" aria-labelledby="login-demo">
+                <p id="login-demo" className="aru-login__demo-title">
+                  Entrar como (solo pruebas, sin Google)
+                </p>
+                <div className="aru-login__demo-roles">
+                  {DEMO_ROLES.map((r) => (
+                    <button
+                      key={r.label}
+                      type="button"
+                      className="aru-btn aru-btn--secondary"
+                      onClick={() => void start(r.groups.length ? r.groups : undefined)}
+                      disabled={redirecting || state.status === 'loading'}
+                    >
+                      {r.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {state.status === 'unconfigured' && (
               <p className="aru-alert aru-alert--warning" role="alert">

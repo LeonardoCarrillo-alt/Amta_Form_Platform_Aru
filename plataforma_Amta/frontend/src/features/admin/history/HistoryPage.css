@@ -1,0 +1,144 @@
+.aru-history__filters {
+  align-items: flex-start;
+}
+
+.aru-history__warning {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #8a5a10;
+}
+
+.aru-history__filter-actions {
+  display: flex;
+  gap: 8px;
+  align-self: flex-start;
+  margin-top: 22px;
+}
+
+.aru-history__summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 14px;
+  margin-bottom: 4px;
+}
+
+.aru-history__reviewer p {
+  margin: 0;
+}
+
+.aru-history__reviewer-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px !important;
+}
+
+.aru-history__reviewer-name .aru-admin__avatar {
+  background: #e3ebf3;
+}
+
+.aru-history__counts {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px !important;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.aru-history {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.aru-history.has-detail {
+  grid-template-columns: minmax(0, 1fr) 300px;
+}
+
+.aru-history__row-btn {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--aru-azul);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.aru-history__date {
+  white-space: nowrap;
+}
+
+.aru-history__detail-es {
+  margin: 4px 0;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.aru-history__timeline-title {
+  margin: 18px 0 10px;
+  font-size: 16px;
+}
+
+.aru-timeline {
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+}
+
+.aru-timeline__item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 0 14px 20px;
+  font-size: 14px;
+}
+
+.aru-timeline__item::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--aru-verde);
+}
+
+.aru-timeline__item.is-rechazada::before {
+  background: #c23b3b;
+}
+
+.aru-timeline__item.is-aprobada strong {
+  color: #2f6a3d;
+}
+
+.aru-timeline__item.is-rechazada strong {
+  color: #a33232;
+}
+
+.aru-timeline__item span {
+  color: var(--aru-texto-secundario);
+}
+
+@media (max-width: 960px) {
+  .aru-history.has-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .aru-history__filter-actions {
+    margin-top: 0;
+    width: 100%;
+  }
+  .aru-history__filter-actions .aru-btn {
+    flex: 1;
+  }
+  .aru-filters .aru-field {
+    min-width: 0;
+    flex: 1 1 140px;
+  }
+}

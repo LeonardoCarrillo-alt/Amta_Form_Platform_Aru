@@ -15,7 +15,7 @@ import './MockApiPanel.css'
  * demostración de la Entrega 1: "interrumpir la API al enviar la tercera
  * tarjeta y comprobar que se conserva el texto".
  */
-export function MockApiPanel() {
+export function MockApiPanel({ mode = 'mock' }: { mode?: 'mock' | 'local' }) {
   const [open, setOpen] = useState(false)
   const [down, setDown] = useState(isMockApiDown())
   const [groups, setGroups] = useState<Group[]>(mockGetGroups())
@@ -30,12 +30,17 @@ export function MockApiPanel() {
     <div className={`aru-demo${open ? ' is-open' : ''}${down ? ' is-down' : ''}`}>
       <button type="button" className="aru-demo__pill" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className="aru-demo__dot" aria-hidden="true" />
-        {down ? 'API caída' : 'API simulada'}
+        {mode === 'local' ? 'Sesión local' : down ? 'API caída' : 'API simulada'}
       </button>
       {open && (
         <div className="aru-demo__panel">
-          <p className="aru-demo__title">Modo demostración</p>
-          <p className="aru-demo__text">No hay backend conectado: los datos se guardan en este navegador.</p>
+          <p className="aru-demo__title">{mode === 'local' ? 'Entorno local (SAM Local)' : 'Modo demostración'}</p>
+          <p className="aru-demo__text">
+            {mode === 'local'
+              ? 'Sin Cognito: los grupos elegidos aquí se envían al backend en la cabecera x-local-groups.'
+              : 'No hay backend conectado: los datos se guardan en este navegador.'}
+          </p>
+          {mode === 'mock' && (
           <label className="aru-demo__toggle">
             <input
               type="checkbox"
@@ -47,6 +52,7 @@ export function MockApiPanel() {
             />
             Simular API caída (sin conexión)
           </label>
+          )}
           <fieldset className="aru-demo__roles">
             <legend>Grupos de la sesión simulada</legend>
             {ALL_GROUPS.map((g) => (
@@ -59,6 +65,7 @@ export function MockApiPanel() {
               Aplicar (recargar)
             </button>
           </fieldset>
+          {mode === 'mock' && (
           <button
             type="button"
             className="aru-demo__reset"
@@ -76,6 +83,7 @@ export function MockApiPanel() {
           >
             Reiniciar datos de prueba
           </button>
+          )}
         </div>
       )}
     </div>

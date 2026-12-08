@@ -28,8 +28,14 @@ interface AppShellProps {
 function UserMenu() {
   const auth = useOptionalAuth()
   if (auth?.state.status !== 'signedIn') return null
+  const isTeam = auth.state.groups.includes('Admins') || auth.state.groups.includes('Reviewers')
   return (
     <div className="aru-shell__user">
+      {isTeam && (
+        <Link to="/admin" className="aru-link">
+          Panel
+        </Link>
+      )}
       <button type="button" className="aru-link" onClick={() => void auth.signOut()}>
         Cerrar sesión
       </button>

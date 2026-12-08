@@ -1,6 +1,7 @@
 /** Tipos de los contratos de la API (specs/design.md §4.2 y §4.3, v1.4). */
 import type { AudioContentType } from '../features/recorder/codec'
 import type { PresignedPost } from './s3'
+import type { AdminApi } from './admin/types'
 
 export type BatchSize = 10 | 20 | 50 | 100 | 500
 export const BATCH_SIZES: BatchSize[] = [10, 20, 50, 100, 500]
@@ -90,8 +91,8 @@ export interface Me {
 /** Versión vigente del texto de consentimiento (pantalla 02). */
 export const CONSENT_VERSION = '1.0'
 
-/** Operaciones que necesitan las pantallas del colaborador. */
-export interface AruApi {
+/** Operaciones del colaborador + panel de administración. */
+export interface AruApi extends AdminApi {
   /** GET /me: crea el usuario en el primer login y asigna el grupo Collaborators. */
   getMe(): Promise<Me>
   /** POST /consent { version } → { fecha }. Idempotente por versión. */
