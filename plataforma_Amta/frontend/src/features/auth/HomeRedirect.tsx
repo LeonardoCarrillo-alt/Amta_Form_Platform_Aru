@@ -30,11 +30,13 @@ export function HomeRedirect() {
     )
   }
   if (state.status !== 'signedIn') return <Navigate to="/login" replace />
-  if (!state.me.consentimiento_aceptado && state.groups.includes('Collaborators')) {
+  const isTeam = state.groups.includes('Admins') || state.groups.includes('Reviewers')
+  if (!isTeam && !state.me.consentimiento_aceptado && state.groups.includes('Collaborators')) {
     return <Navigate to="/consent" replace />
   }
 
-  let target = state.groups.includes('Collaborators') ? '/batch' : '/admin'
+  // El equipo (Admins/Reviewers) entra al panel; los colaboradores, a su lote.
+  let target = isTeam ? '/admin' : '/batch'
   try {
     const saved = sessionStorage.getItem(RETURN_TO_KEY)
     sessionStorage.removeItem(RETURN_TO_KEY)

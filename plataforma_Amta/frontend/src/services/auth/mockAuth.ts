@@ -7,6 +7,7 @@
 import { ALL_GROUPS, parseGroups, signedOutSession, type AuthService, type AuthSession, type Group } from './types'
 
 const SESSION_KEY = 'aru-mock:sesion'
+const LOCAL_SUB_KEY = 'aru-local:sub'
 
 interface StoredSession {
   signedIn: boolean
@@ -48,17 +49,37 @@ export function mockGetGroups(): Group[] {
   return read().groups
 }
 
-export function createMockAuth(): AuthService {
+/** Identificador estable del usuario local (equivale al `sub` de Cognito). */
+export function localSub(): string {
+  try {
+    let sub = localStorage.getItem(LOCAL_SUB_KEY)
+    if (!sub) {
+      sub = `local-${Math.random().toString(36).slice(2, 10)}`
+      localStorage.setItem(LOCAL_SUB_KEY, sub)
+    }
+    return sub
+  } catch {
+    return 'local-user'
+  }
+}
+
+/**
+ * - `mock`: sesión simulada para la API simulada. Empieza sin grupo, como un
+ *   primer login real; GET /me simulado agrega Collaborators.
+ * - `local`: sesión simulada para el backend en SAM Local (scripts/local).
+ *   El backend lee los claims de las cabeceras `x-local-sub` y
+ *   `x-local-groups`, así que la sesión empieza con Collaborators.
+ */
+export function createMockAuth(kind: 'mock' | 'local' = 'mock'): AuthService {
   return {
-    kind: 'mock',
+    kind,
     async getSession(): Promise<AuthSession> {
       const s = read()
       if (!s.signedIn) return signedOutSession
-      return { signedIn: true, idToken: 'mock-id-token', groups: s.groups }
+      return { signedIn: true, idToken: kind === 'local' ? null : 'mock-id-token', groups: s.groups }
     },
     async signIn() {
-      // Igual que Cognito: al volver del login el usuario aún no tiene grupo.
-      write({ signedIn: true, groups: [] })
+      write({ signedIn: true, groups: kind === 'local' ? ['Collaborators'] : [] })
       window.location.assign('/')
     },
     async signOut() {

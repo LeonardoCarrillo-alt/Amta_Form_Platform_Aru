@@ -1,6 +1,12 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { ProtectedRoute } from '../components/layout/ProtectedRoute'
-import { AdminPlaceholder } from '../features/auth/AdminPlaceholder'
+import { AdminHome } from '../features/admin/AdminHome'
+import { AuditPage } from '../features/admin/audit/AuditPage'
+import { DashboardPage } from '../features/admin/dashboard/DashboardPage'
+import { ExportPage } from '../features/admin/export/ExportPage'
+import { HistoryPage } from '../features/admin/history/HistoryPage'
+import { LexiconPage } from '../features/admin/lexicon/LexiconPage'
+import { UsersPage } from '../features/admin/users/UsersPage'
 import { ConsentPage } from '../features/auth/ConsentPage'
 import { HomeRedirect } from '../features/auth/HomeRedirect'
 import { LoginPage } from '../features/auth/LoginPage'
@@ -56,10 +62,66 @@ export function AppRoutes() {
         }
       />
       <Route
+        path="/admin"
+        element={
+          <ProtectedRoute groups={['Admins', 'Reviewers']}>
+            <AdminHome />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/audit"
+        element={
+          <ProtectedRoute groups={['Reviewers', 'Admins']}>
+            <AuditPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/history"
+        element={
+          <ProtectedRoute groups={['Reviewers', 'Admins']}>
+            <HistoryPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/dashboard"
+        element={
+          <ProtectedRoute groups={['Admins']}>
+            <DashboardPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/lexicon"
+        element={
+          <ProtectedRoute groups={['Admins']}>
+            <LexiconPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/users"
+        element={
+          <ProtectedRoute groups={['Admins']}>
+            <UsersPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/export"
+        element={
+          <ProtectedRoute groups={['Admins']}>
+            <ExportPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/admin/*"
         element={
           <ProtectedRoute groups={['Admins', 'Reviewers']}>
-            <AdminPlaceholder />
+            <AdminHome />
           </ProtectedRoute>
         }
       />

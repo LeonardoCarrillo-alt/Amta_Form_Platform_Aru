@@ -7,6 +7,8 @@
  * Incluye un interruptor "API caída" para la demostración de la Entrega 1:
  * mientras está activo, todas las llamadas fallan como si no hubiera conexión.
  */
+import { saveRecording } from '../features/recorder/audioStore'
+import { MOCK_AUDIO_PREFIX, createMockAdminApi, resetMockAdmin, type MockResponseRecord } from './admin/mockAdminApi'
 import { ApiError } from './api'
 import { mockAddGroup } from './auth/mockAuth'
 import type { PresignedPost } from './s3'
@@ -75,7 +77,7 @@ interface MockDb {
   usuario: { user_id: string; consentimiento_version: string | null; consentimiento_fecha: string | null } | null
   lote: MockLote | null
   usados: string[]
-  respuestas: Record<string, { payload: ResponsePayload; respuesta_id: string }>
+  respuestas: Record<string, { payload: ResponsePayload; respuesta_id: string; timestamp?: string }>
 }
 
 const emptyDb = (): MockDb => ({ usuario: null, lote: null, usados: [], respuestas: {} })
@@ -120,6 +122,7 @@ export function resetMockApi(): void {
     localStorage.removeItem(DB_KEY)
     localStorage.removeItem(DOWN_KEY)
     localStorage.removeItem('aru-mock:sesion')
+    resetMockAdmin()
   } catch {
     // ignorar
   }
@@ -140,8 +143,29 @@ const uuid = () =>
     ? crypto.randomUUID()
     : `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`
 
+function collaboratorResponses(): MockResponseRecord[] {
+  const db = readDb()
+  const speaker = db.usuario?.user_id ?? 'usuario-demo'
+  return Object.values(db.respuestas).map((r) => ({
+    respuesta_id: r.respuesta_id,
+    speaker_uuid: speaker,
+    payload: r.payload,
+    timestamp: r.timestamp ?? new Date().toISOString(),
+  }))
+}
+
 export function createMockApi({ delayMs = DELAY_MS }: { delayMs?: number } = {}): AruApi {
+  const admin = createMockAdminApi({
+    delayMs,
+    simulateNetwork,
+    bank: MOCK_BANK,
+    collaboratorResponses,
+    activeBatchIds: () => readDb().lote?.palabra_ids ?? [],
+    newId: uuid,
+    reviewerId: () => `revisor-${readDb().usuario?.user_id.slice(0, 8) ?? 'demo'}`,
+  })
   return {
+    ...admin,
     async getMe(): Promise<Me> {
       await simulateNetwork(delayMs)
       const db = readDb()
@@ -225,8 +249,14 @@ export function createMockApi({ delayMs = DELAY_MS }: { delayMs?: number } = {})
       return { url: 'mock://s3', fields: { key, 'Content-Type': request.content_type }, audio_key: key }
     },
 
-    async uploadAudio(post: PresignedPost): Promise<{ audio_key: string }> {
+    async uploadAudio(post: PresignedPost, blob: Blob): Promise<{ audio_key: string }> {
       await simulateNetwork(delayMs)
+      // "S3" simulado: el audio queda en IndexedDB para que la auditoría lo reproduzca.
+      void saveRecording(MOCK_AUDIO_PREFIX + post.audio_key, {
+        blob,
+        durationSeg: 0,
+        contentType: post.audio_key.endsWith('.mp4') ? 'audio/mp4' : 'audio/webm',
+      })
       return { audio_key: post.audio_key }
     },
 
@@ -245,7 +275,7 @@ export function createMockApi({ delayMs = DELAY_MS }: { delayMs?: number } = {})
         throw new ApiError(400, 'validacion', 'Faltan la traducción o el audio.')
       }
 
-      db.respuestas[idempotencyKey] = { payload, respuesta_id: payload.respuesta_id }
+      db.respuestas[idempotencyKey] = { payload, respuesta_id: payload.respuesta_id, timestamp: new Date().toISOString() }
       lote.indice_actual += 1
       if (lote.indice_actual >= lote.palabra_ids.length) db.lote = null
       writeDb(db)

@@ -1,17 +1,37 @@
 import { isUsingMockApi } from '../apiContext'
+import { setExtraHeadersProvider } from '../api'
 import { createCognitoAuth, readCognitoConfig } from './cognitoAuth'
-import { createMockAuth } from './mockAuth'
+import { createMockAuth, localSub, mockGetGroups } from './mockAuth'
 import type { AuthService } from './types'
 
 export * from './types'
 
+/** ¿La API apunta a esta misma máquina (SAM Local o el proxy de scripts/local)? */
+function apiIsLocal(): boolean {
+  const base = import.meta.env.VITE_API_BASE_URL ?? ''
+  try {
+    const host = new URL(base, window.location.origin).hostname
+    return host === 'localhost' || host === '127.0.0.1' || host === '[::1]'
+  } catch {
+    return false
+  }
+}
+
 /**
- * Con la API simulada se usa la sesión simulada. Con la API real se exige la
- * configuración de Cognito (VITE_COGNITO_*), generada por scripts/load-env.sh.
+ * Modos de autenticación:
+ * - API simulada → sesión simulada (`mock`).
+ * - VITE_AUTH_MODE=local, o API en localhost sin Cognito configurado →
+ *   sesión local (`local`) que envía `x-local-sub` y `x-local-groups` a SAM Local.
+ * - En otro caso → Cognito Hosted UI + Google (requiere VITE_COGNITO_*).
  */
 function createDefaultAuth(): AuthService | null {
-  if (isUsingMockApi) return createMockAuth()
+  if (isUsingMockApi) return createMockAuth('mock')
   const config = readCognitoConfig()
+  const wantsLocal = import.meta.env.VITE_AUTH_MODE === 'local' || (!config && apiIsLocal())
+  if (wantsLocal) {
+    setExtraHeadersProvider(() => ({ 'x-local-sub': localSub(), 'x-local-groups': mockGetGroups().join(',') }))
+    return createMockAuth('local')
+  }
   return config ? createCognitoAuth(config) : null
 }
 

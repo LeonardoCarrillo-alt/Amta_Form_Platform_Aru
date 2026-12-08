@@ -1,0 +1,67 @@
+.aru-player {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 8px 16px 8px 8px;
+  border: 1px solid var(--aru-borde);
+  border-radius: var(--aru-radio);
+  background: var(--aru-arena);
+}
+
+.aru-player.is-compact {
+  min-height: 52px;
+  padding: 4px 12px 4px 4px;
+}
+
+.aru-player.is-empty {
+  padding-left: 16px;
+}
+
+.aru-player__btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--aru-granate);
+  color: #fff;
+  cursor: pointer;
+}
+
+.aru-player__btn:hover {
+  background: var(--aru-granate-oscuro);
+}
+
+.aru-player__btn:focus-visible {
+  outline: 3px solid var(--aru-amarillo);
+  outline-offset: 2px;
+}
+
+.aru-player__track {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--aru-arena-oscura);
+  overflow: hidden;
+}
+
+.aru-player__track > span {
+  display: block;
+  height: 100%;
+  background: var(--aru-granate);
+}
+
+.aru-player__time {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.aru-player__error {
+  font-size: 12px;
+  color: #a33232;
+}

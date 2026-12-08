@@ -1,0 +1,720 @@
+/* Panel de administración (pantallas 07–12). */
+.aru-admin {
+  display: flex;
+  min-height: 100vh;
+  background: var(--aru-arena);
+}
+
+.aru-admin__sidebar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: 240px;
+  height: 100vh;
+  padding: 24px 16px;
+  background: var(--aru-azul);
+  color: #fff;
+}
+
+.aru-admin__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px 28px;
+}
+
+.aru-admin__logo svg path {
+  fill: #fff;
+}
+
+.aru-admin__brand strong {
+  display: block;
+  font-size: 24px;
+  line-height: 1.1;
+}
+
+.aru-admin__brand small {
+  display: block;
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.aru-admin__nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.aru-admin__link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 10px;
+  color: #eaf1f8;
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.aru-admin__link:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.aru-admin__link--secondary {
+  margin-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 0;
+  padding-top: 4px;
+  font-size: 14px;
+  opacity: 0.85;
+}
+
+.aru-admin__link.is-active {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-weight: 600;
+}
+
+.aru-admin__link:focus-visible,
+.aru-admin__user button:focus-visible,
+.aru-admin__menu:focus-visible {
+  outline: 3px solid var(--aru-amarillo);
+  outline-offset: 2px;
+}
+
+.aru-admin__user {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: auto;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.aru-admin__avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--aru-azul);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.aru-admin__avatar--small {
+  width: 36px;
+  height: 36px;
+  font-size: 13px;
+}
+
+.aru-admin__user-text strong {
+  display: block;
+  font-size: 14px;
+}
+
+.aru-admin__user button {
+  min-height: var(--aru-tactil);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #dbe7f3;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.aru-admin__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.aru-admin__topbar,
+.aru-admin__scrim {
+  display: none;
+}
+
+.aru-admin__main {
+  max-width: 1200px;
+  padding: 28px 28px 48px;
+}
+
+.aru-admin__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.aru-admin__title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.aru-admin__subtitle {
+  margin: 6px 0 0;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-admin__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* Bloques comunes */
+.aru-panel {
+  margin-bottom: 18px;
+  padding: 20px 22px;
+  border: 1px solid var(--aru-borde);
+  border-radius: var(--aru-radio-tarjeta);
+  background: var(--aru-superficie);
+}
+
+.aru-panel__title {
+  margin: 0 0 14px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.aru-panel__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.aru-panel__row .aru-panel__title {
+  margin: 0;
+}
+
+.aru-muted {
+  color: var(--aru-texto-secundario);
+  font-size: 13px;
+}
+
+.aru-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.aru-kpi {
+  padding: 18px;
+  border: 1px solid var(--aru-borde);
+  border-radius: var(--aru-radio-tarjeta);
+  background: var(--aru-superficie);
+}
+
+.aru-kpi__label {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--aru-texto-secundario);
+}
+
+.aru-kpi__value {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.aru-kpi__hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--aru-verde);
+}
+
+.aru-kpi__hint--warn {
+  color: #9a5d00;
+}
+
+/* Tablas */
+.aru-table-wrap {
+  position: relative; /* contiene los textos .visually-hidden de la tabla */
+  overflow-x: auto;
+  margin: 0 -22px;
+}
+
+.aru-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.aru-table th {
+  padding: 12px 14px;
+  background: var(--aru-arena);
+  color: var(--aru-texto-secundario);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.aru-table td {
+  padding: 12px 14px;
+  border-top: 1px solid var(--aru-borde);
+  vertical-align: top;
+}
+
+.aru-table th:first-child,
+.aru-table td:first-child {
+  padding-left: 22px;
+}
+
+.aru-table tbody tr:nth-child(even) td {
+  background: #fcf8f2;
+}
+
+.aru-table tr.is-selected td {
+  background: #e3ebf3 !important;
+}
+
+.aru-table__num {
+  font-variant-numeric: tabular-nums;
+}
+
+.aru-table__sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--aru-azul);
+  font-size: 12px;
+}
+
+.aru-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+}
+
+/* Chips de estado */
+.aru-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.aru-status--pendiente {
+  background: #fdf1dc;
+  color: #8a5a10;
+}
+
+.aru-status--asignada {
+  background: #e3ebf3;
+  color: var(--aru-azul);
+}
+
+.aru-status--completada,
+.aru-status--aprobada,
+.aru-status--verificado,
+.aru-status--activo {
+  background: #dfeadf;
+  color: #2f6a3d;
+}
+
+.aru-status--rechazada,
+.aru-status--suspendido {
+  background: #fbe2e2;
+  color: #a33232;
+}
+
+.aru-status--nuevo {
+  background: #fdf1dc;
+  color: #8a5a10;
+}
+
+/* Formularios en línea */
+.aru-form-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+
+.aru-field .aru-label {
+  margin-bottom: 6px;
+}
+
+.aru-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+}
+
+.aru-filters .aru-field {
+  min-width: 160px;
+}
+
+.aru-filters .aru-field--grow {
+  flex: 1;
+  min-width: 220px;
+}
+
+select.aru-input {
+  appearance: auto;
+}
+
+.aru-dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+  padding: 18px 22px;
+  border: 1.5px dashed #c7586b;
+  border-radius: var(--aru-radio-tarjeta);
+  background: var(--aru-superficie);
+}
+
+.aru-dropzone.is-dragging {
+  background: #f9ebee;
+}
+
+.aru-dropzone h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.aru-dropzone p {
+  margin: 0;
+}
+
+.aru-dropzone__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+}
+
+.aru-link--granate {
+  color: var(--aru-granate);
+  text-decoration: underline;
+}
+
+.aru-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+}
+
+.aru-empty {
+  padding: 28px 8px;
+  text-align: center;
+  color: var(--aru-texto-secundario);
+}
+
+/* Barras horizontales (dashboard) */
+.aru-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.aru-bar__row {
+  display: grid;
+  grid-template-columns: minmax(90px, 1.2fr) 3fr auto;
+  gap: 12px;
+  align-items: center;
+  font-size: 14px;
+}
+
+.aru-bar__track {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--aru-arena-oscura);
+  overflow: hidden;
+}
+
+.aru-bar__fill {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--aru-azul);
+}
+
+.aru-bar__fill--granate {
+  background: var(--aru-granate);
+}
+
+.aru-bar__fill--verde {
+  background: var(--aru-verde);
+}
+
+.aru-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.aru-grid-2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+}
+
+@media (max-width: 960px) {
+  .aru-admin {
+    display: block;
+  }
+  .aru-admin__sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 40;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+  }
+  .aru-admin__sidebar.is-open {
+    transform: none;
+  }
+  .aru-admin__scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    border: 0;
+    background: rgba(0, 0, 0, 0.35);
+  }
+  .aru-admin__topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    background: var(--aru-azul);
+    color: #fff;
+  }
+  .aru-admin__menu {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border: 0;
+    background: none;
+    color: #fff;
+    cursor: pointer;
+  }
+  .aru-admin__topbar-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 22px;
+    font-weight: 700;
+  }
+  .aru-admin__topbar-brand svg path {
+    fill: #fff;
+  }
+  .aru-admin__main {
+    padding: 18px 16px 40px;
+  }
+  .aru-admin__head {
+    flex-direction: column;
+  }
+  .aru-admin__title {
+    font-size: 26px;
+  }
+  .aru-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .aru-grid-3,
+  .aru-grid-2,
+  .aru-form-row {
+    grid-template-columns: 1fr;
+  }
+  .aru-panel {
+    padding: 16px;
+  }
+  .aru-table-wrap {
+    margin: 0 -16px;
+  }
+  .aru-table th:first-child,
+  .aru-table td:first-child {
+    padding-left: 16px;
+  }
+  .aru-dropzone {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+.aru-text-ok {
+  color: #2f6a3d;
+}
+
+.aru-text-bad {
+  color: #a33232;
+}
+
+.aru-form-msg {
+  margin: 10px 0 0;
+  font-size: 14px;
+}
+
+label.aru-btn[aria-disabled='true'] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.aru-kpis--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 0;
+}
+
+.aru-kpis--3 .aru-kpi {
+  background: var(--aru-arena);
+  border-color: transparent;
+}
+
+.aru-text-granate {
+  color: var(--aru-granate);
+}
+
+.aru-fieldset {
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+}
+
+.aru-export-progress {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--aru-arena);
+}
+
+.aru-export-progress > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aru-export-progress p {
+  margin: 0;
+}
+
+.aru-spinner {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--aru-arena-oscura);
+  border-top-color: var(--aru-granate);
+  border-radius: 50%;
+  animation: aru-spin 0.9s linear infinite;
+}
+
+@keyframes aru-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aru-spinner {
+    animation-duration: 3s;
+  }
+}
+
+.aru-export-done {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.aru-export-done p {
+  margin: 0;
+}
+
+@media (max-width: 960px) {
+  .aru-kpis--3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.aru-progress-card {
+  margin-bottom: 18px;
+}
+
+.aru-progress-card__body {
+  padding: 18px 22px 20px;
+}
+
+.aru-progress-card__body .aru-progress {
+  height: 12px;
+  margin: 8px 0 10px;
+}
+
+.aru-progress-card__body p {
+  margin: 0;
+}
+
+.aru-progress-card__value {
+  font-size: 30px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.aru-breakdown .aru-bars {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aru-users__kpis {
+  margin-bottom: 18px;
+}
+
+.aru-users__kpis .aru-kpi {
+  background: var(--aru-superficie);
+  border-color: var(--aru-borde);
+}
+
+.aru-users__note {
+  align-self: center;
+  margin: 18px 0 0;
+}
+
+.aru-users__uuid {
+  display: block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.aru-users__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.aru-users__actions .aru-link {
+  white-space: nowrap;
+}
+
+.aru-users__danger {
+  color: #a33232;
+}

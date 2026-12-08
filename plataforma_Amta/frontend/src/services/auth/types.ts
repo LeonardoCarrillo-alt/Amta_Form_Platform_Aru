@@ -10,7 +10,7 @@ export interface AuthSession {
 }
 
 export interface AuthService {
-  readonly kind: 'cognito' | 'mock'
+  readonly kind: 'cognito' | 'mock' | 'local'
   /**
    * Sesión actual. Con `forceRefresh` renueva los tokens (necesario tras el
    * primer GET /me para que el JWT incluya el grupo recién asignado).
