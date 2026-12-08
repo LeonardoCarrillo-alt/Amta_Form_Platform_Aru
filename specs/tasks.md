@@ -775,7 +775,7 @@ La tarea incluye:
 | Prioridad | P1 |
 | Dependencias | T2.1, T3.3 |
 | Archivos | `backend/src/functions/metrics/` |
-| Estado | Implementada localmente con 1 prueba unitaria; usa tres Queries y ventana de 24 h, sin Scan. |
+| Estado | Completada (validación local) — 3 pruebas unitarias: totales/desgloses, 3 Queries con ventana deslizante de 24 h, sin Scan y agregación de colaboradores distintos. Validación con DynamoDB/AWS real pendiente de despliegue. |
 
 **Descripción:** Consulta el GSI `estado_revision-timestamp-index` de Respuestas paginando todos los resultados. Los desgloses por variante, categoría y tipo no requieren join (campos desnormalizados). **Colaboradores activos (últimas 24 h):** el GSI tiene `estado_revision` como PK, por lo que no es posible una consulta global por `timestamp`. Se ejecutan **tres Queries separadas** (una por `estado_revision`: `"pendiente"`, `"aprobada"`, `"rechazada"`), cada una con `timestamp >= (ahora - 24h)`. Se acumulan los `speaker_uuid` distintos de las tres. Ventana deslizante real, no inicio del día UTC. Las respuestas saltadas no tienen `estado_revision` y no se incluyen — correcto porque no son aportes. **Muestras pendientes de revisión:** Query con `estado_revision = "pendiente"` para contar total.
 
@@ -801,7 +801,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T3.3, T1.6 |
 | Archivos | `backend/src/functions/export/` |
-| Estado | Implementada localmente con 2 pruebas unitarias (creación/URL). Incluye Event Source Mapping SQS y procesamiento con multipart/checkpoint; falta validación real de reanudación y DLQ. |
+| Estado | Completada (validación local) — 6 pruebas unitarias: creación/encolado, URL nueva por consulta, PII, solo aprobadas, cabecera CSV única, reanudación por checkpoint, idempotencia, aborto/estado `error` y exportación vacía. El Event Source Mapping y la DLQ están en `template.yaml`; falta validación real con S3/SQS y 100k registros en AWS. |
 
 **Descripción:** `POST /admin/export` crea job, escribe estado en S3 (`exports/jobs/{job_id}.json`), envía a SQS → retorna 202. `GET /admin/export/{job_id}` lee el estado del archivo S3 y, si el job está completado, **genera una nueva presigned GET URL en el momento de la consulta** (no almacena la URL en el job state; almacena solo el `s3_key`). El procesamiento es **reanudable**: procesa hasta 10.000 registros por invocación, guarda checkpoint (`last_evaluated_key`, `upload_id`, `parts`) en el job state, y si quedan registros encola un mensaje de continuación. Garantiza idempotencia por `job_id`. TTL de Lambda: 300 s. SQS `VisibilityTimeout`: 1800 s. El Event Source Mapping de SQS → ExportFunction se define en esta tarea (no en T1.6).
 
