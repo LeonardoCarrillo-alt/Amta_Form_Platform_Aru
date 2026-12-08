@@ -1,6 +1,6 @@
 /* Pantalla 03 — Elegir lote */
 .aru-batch {
-  max-width: 1040px;
+  max-width: 1248px;
   margin: 0 auto;
 }
 
@@ -138,7 +138,7 @@
   align-items: flex-start;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 900px) {
   .aru-batch__resume {
     margin-bottom: 24px;
   }
@@ -189,7 +189,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 64px;
-  max-width: 1040px;
+  max-width: 1248px;
   margin: 24px auto 0;
   align-items: start;
 }
@@ -365,5 +365,8 @@
   }
   .aru-end__text {
     margin-bottom: 24px;
+  }
+  .aru-end__next > .aru-eyebrow {
+    display: none;
   }
 }

@@ -83,7 +83,8 @@ function VariantItem({
         </div>
       </div>
       <AudioRecorder
-        label="Audio de la variante (opcional)"
+        label="Grabar variante"
+        compact
         initialRecording={initialRecording}
         onRecordingReady={(r) => onRecordingChange(r)}
         onReset={() => onRecordingChange(null)}

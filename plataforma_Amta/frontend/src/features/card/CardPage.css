@@ -294,6 +294,9 @@
     font-size: 28px;
     margin-bottom: 16px;
   }
+  .aru-translation-card__es-label {
+    display: none;
+  }
   .aru-variants__title {
     font-size: 17px;
   }

@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
 import { AppShell } from '../../components/layout/AppShell'
 import { useAuth } from '../../hooks/useAuth'
+import { useMediaQuery } from '../../hooks/useMediaQuery'
 import { RETURN_TO_KEY } from './authContext'
-import { CONSENT_POINTS } from './consentText'
+import { CONSENT_POINTS, VOLUNTARY_TEXT, VOLUNTARY_TITLE } from './consentText'
 import './AuthPages.css'
 
 function takeReturnPath(): string {
@@ -18,8 +19,9 @@ function takeReturnPath(): string {
 }
 
 export function ConsentPage() {
-  const { state, acceptConsent, signOut } = useAuth()
+  const { state, acceptConsent } = useAuth()
   const navigate = useNavigate()
+  const isMobile = useMediaQuery('(max-width: 900px)')
   const [checked, setChecked] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -44,7 +46,9 @@ export function ConsentPage() {
     <AppShell tagline="Tu aporte cuenta">
       <div className="aru-consent">
         <section className="aru-consent__intro">
-          <p className="aru-eyebrow">Antes de empezar · Consentimiento informado</p>
+          <p className="aru-eyebrow">
+            {isMobile ? 'Antes de empezar' : '01 / Consentimiento informado'}
+          </p>
           <h1 className="aru-consent__title">
             Tu aporte,
             <br />
@@ -52,11 +56,8 @@ export function ConsentPage() {
           </h1>
           <p className="aru-consent__lead">Lee cómo cuidamos y compartimos lo que aportas a Aru.</p>
           <div className="aru-consent__box">
-            <p className="aru-consent__box-title">Puedes retirarte cuando quieras</p>
-            <p>
-              Si decides dejar de participar o retirar tus aportes, escribe al equipo de investigación. Más detalles en
-              la <Link to="/privacy">política de privacidad</Link>.
-            </p>
+            <p className="aru-consent__box-title">{VOLUNTARY_TITLE}</p>
+            <p>{VOLUNTARY_TEXT}</p>
           </div>
         </section>
 
@@ -99,9 +100,7 @@ export function ConsentPage() {
             >
               {saving ? 'Guardando…' : 'Aceptar y continuar'}
             </button>
-            <button type="button" className="aru-link aru-consent__decline" onClick={() => void signOut()} disabled={saving}>
-              No acepto / Salir
-            </button>
+            <p className="aru-consent__mobile-note">Puedes dejar de colaborar cuando quieras.</p>
           </div>
         </section>
       </div>
