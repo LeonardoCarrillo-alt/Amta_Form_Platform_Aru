@@ -5,11 +5,13 @@ import type { DocumentClient } from '../../../lib/dynamo';
 import type { RespuestaItem } from '../../../lib/types';
 import {
   crearExportJob,
+  MIN_PART_BYTES,
   obtenerExportJob,
   procesarExportJob,
   type ExportJob,
   type ExportPart,
 } from '../service';
+import { createExportHandler } from '../handler';
 
 beforeAll(() => {
   process.env.TABLE_RESPUESTAS = 'Respuestas';
@@ -224,6 +226,8 @@ describe('T6.2 exportación', () => {
       sqs: sqs.sqs,
       client: fakeClient(query),
       now: () => new Date('2026-12-01T10:00:00.000Z'),
+      // Umbral pequeño para forzar varias partes con pocos datos de prueba.
+      minPartBytes: 1,
     };
 
     await procesarExportJob(JOB_ID, deps);
@@ -292,5 +296,64 @@ describe('T6.2 exportación', () => {
     expect(guardado.total_registros).toBe(0);
     expect(s3.mundo.parts).toHaveLength(0);
     expect(s3.mundo.outputs.get(`exports/${JOB_ID}.csv`)).toBe('');
+  });
+
+  it('propaga errores de SQS para que la cola reintente y use la DLQ', async () => {
+    const s3 = fakeS3(job(), { fallarUpload: true });
+    const sqs = fakeSqs();
+    const query = jest.fn(async () => ({ Items: [respuesta('r-1')] }));
+    const handler = createExportHandler({
+      s3: s3.s3,
+      sqs: sqs.sqs,
+      client: fakeClient(query),
+      now: () => new Date('2026-12-01T10:00:00.000Z'),
+    });
+
+    const evento = {
+      Records: [{ eventSource: 'aws:sqs', body: JSON.stringify({ job_id: JOB_ID }) }],
+    };
+
+    await expect(handler(evento)).rejects.toThrow('fallo simulado de UploadPart');
+    expect(s3.mundo.aborted).toBe(true);
+    expect(s3.mundo.jobs.get(JOB_KEY)!.estado).toBe('error');
+  });
+
+  it('sube partes de al menos 5 MiB salvo la última al exportar muchos registros', async () => {
+    const s3 = fakeS3(job());
+    const sqs = fakeSqs();
+    const primeraPagina = Array.from({ length: 1000 }, (_, i) =>
+      respuesta(`r-${i}`, { texto_es: 'x'.repeat(6000) }),
+    );
+    const segundaPagina = Array.from({ length: 100 }, (_, i) =>
+      respuesta(`s-${i}`, { texto_es: 'x'.repeat(6000) }),
+    );
+    const query = jest.fn(async (command: any) => {
+      if (command.input.ExclusiveStartKey) return { Items: segundaPagina };
+      return {
+        Items: primeraPagina,
+        LastEvaluatedKey: { respuesta_id: 'r-999', estado_revision: 'aprobada' },
+      };
+    });
+    const deps = {
+      s3: s3.s3,
+      sqs: sqs.sqs,
+      client: fakeClient(query),
+      now: () => new Date('2026-12-01T10:00:00.000Z'),
+    };
+
+    await procesarExportJob(JOB_ID, deps);
+
+    expect(s3.mundo.jobs.get(JOB_KEY)!.estado).toBe('procesando');
+    expect(sqs.mensajes).toEqual([{ job_id: JOB_ID, continuacion: true }]);
+
+    await procesarExportJob(JOB_ID, deps);
+
+    expect(s3.mundo.jobs.get(JOB_KEY)!.estado).toBe('completado');
+    expect(s3.mundo.jobs.get(JOB_KEY)!.total_registros).toBe(1100);
+    expect(s3.mundo.parts).toHaveLength(2);
+    expect(Buffer.byteLength(s3.mundo.parts[0].body, 'utf8')).toBeGreaterThanOrEqual(MIN_PART_BYTES);
+    expect(Buffer.byteLength(s3.mundo.parts[1].body, 'utf8')).toBeLessThan(MIN_PART_BYTES);
+    expect(s3.mundo.parts[0].body.startsWith('respuesta_id,texto_es')).toBe(true);
+    expect(s3.mundo.parts[1].body.startsWith('respuesta_id,texto_es')).toBe(false);
   });
 });

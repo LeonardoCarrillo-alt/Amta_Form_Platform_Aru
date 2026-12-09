@@ -803,7 +803,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T3.3, T1.6 |
 | Archivos | `backend/src/functions/export/` |
-| Estado | Completada (validación local) — 6 pruebas unitarias: creación/encolado, URL nueva por consulta, PII, solo aprobadas, cabecera CSV única, reanudación por checkpoint, idempotencia, aborto/estado `error` y exportación vacía. El Event Source Mapping y la DLQ están en `template.yaml`; falta validación real con S3/SQS y 100k registros en AWS. |
+| Estado | Completada (validación local) — 8 pruebas unitarias: creación/encolado, URL nueva por consulta, PII, solo aprobadas, cabecera CSV única, reanudación por checkpoint, idempotencia, aborto/estado `error`, exportación vacía, propagación de errores SQS y partes ≥ 5 MiB salvo la última. Correcciones tras revisión de JB: los errores SQS se propagan (reintento + DLQ), las partes acumulan hasta 5 MiB, `BatchSize: 1` y se quitaron acciones IAM inexistentes. Falta validación real con S3/SQS y 100k registros en AWS. |
 
 **Descripción:** `POST /admin/export` crea job, escribe estado en S3 (`exports/jobs/{job_id}.json`), envía a SQS → retorna 202. `GET /admin/export/{job_id}` lee el estado del archivo S3 y, si el job está completado, **genera una nueva presigned GET URL en el momento de la consulta** (no almacena la URL en el job state; almacena solo el `s3_key`). El procesamiento es **reanudable**: procesa hasta 10.000 registros por invocación, guarda checkpoint (`last_evaluated_key`, `upload_id`, `parts`) en el job state, y si quedan registros encola un mensaje de continuación. Garantiza idempotencia por `job_id`. TTL de Lambda: 300 s. SQS `VisibilityTimeout`: 1800 s. El Event Source Mapping de SQS → ExportFunction se define en esta tarea (no en T1.6).
 

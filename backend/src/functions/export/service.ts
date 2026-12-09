@@ -53,10 +53,14 @@ export interface ExportDeps {
   now?: () => Date;
   newId?: () => string;
   presign?: (key: string) => Promise<string>;
+  /** Tamaño mínimo de parte multipart; inyectable en pruebas. */
+  minPartBytes?: number;
 }
 
 export const EXPORT_PRESIGN_TTL_SECONDS = 3600;
-export const MAX_RECORDS_PER_INVOCATION = 10_000;
+// S3 exige >= 5 MiB por parte salvo la última.
+export const MIN_PART_BYTES = 5 * 1024 * 1024;
+export const QUERY_PAGE_SIZE = 1000;
 
 const localEndpoint = isLocalMode() ? LOCALSTACK_ENDPOINT : undefined;
 const s3Endpoint = process.env.S3_ENDPOINT || localEndpoint;
@@ -273,22 +277,25 @@ async function procesarExportJobInterno(jobId: string, deps: ExportDeps = {}): P
     await guardarJob(job, deps);
   }
 
-  let procesados = 0;
   let estadoIdx = job.estado_idx;
   let exclusive = job.last_evaluated_key;
   const items: RespuestaItem[] = [];
+  const incluirCabecera = job.parts.length === 0;
+  const minPartBytes = deps.minPartBytes ?? MIN_PART_BYTES;
+  let body = '';
 
-  while (estadoIdx < estados.length && procesados < MAX_RECORDS_PER_INVOCATION) {
-    const limite = Math.min(1000, MAX_RECORDS_PER_INVOCATION - procesados);
-    const pagina = await consultarPagina(estadoIdx, estados, exclusive, limite, deps);
+  // Acumula páginas hasta alcanzar el mínimo de parte (o agotar los datos).
+  // Así ninguna parte intermedia queda por debajo de los 5 MiB de S3.
+  while (estadoIdx < estados.length) {
+    const pagina = await consultarPagina(estadoIdx, estados, exclusive, QUERY_PAGE_SIZE, deps);
     items.push(...pagina.items);
-    procesados += pagina.items.length;
     estadoIdx = pagina.nextEstadoIdx;
     exclusive = pagina.lastKey;
-    if (pagina.lastKey) break;
+
+    body = serializar(items, job.formato, incluirCabecera);
+    if (Buffer.byteLength(body, 'utf8') >= minPartBytes) break;
   }
 
-  const body = serializar(items, job.formato, job.parts.length === 0);
   if (body.length > 0) {
     const partNumber = job.parts.length + 1;
     const uploaded = await s3.send(

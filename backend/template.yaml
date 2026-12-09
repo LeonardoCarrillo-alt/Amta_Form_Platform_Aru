@@ -834,9 +834,6 @@ Resources:
                   - s3:PutObject
                   - s3:GetObject
                   - s3:AbortMultipartUpload
-                  - s3:CreateMultipartUpload
-                  - s3:UploadPart
-                  - s3:CompleteMultipartUpload
                 Resource: !Sub "${AudioBucket.Arn}/exports/*"
               - Effect: Allow
                 Action: s3:GetObject
@@ -1232,7 +1229,7 @@ Resources:
           Type: SQS
           Properties:
             Queue: !GetAtt ExportQueue.Arn
-            BatchSize: 10
+            BatchSize: 1
     Metadata:
       BuildMethod: esbuild
       BuildProperties:
