@@ -53,10 +53,14 @@ export interface ExportDeps {
   now?: () => Date;
   newId?: () => string;
   presign?: (key: string) => Promise<string>;
+  /** Tamaño mínimo de parte multipart; inyectable en pruebas. */
+  minPartBytes?: number;
 }
 
 export const EXPORT_PRESIGN_TTL_SECONDS = 3600;
-export const MAX_RECORDS_PER_INVOCATION = 10_000;
+// S3 exige >= 5 MiB por parte salvo la última.
+export const MIN_PART_BYTES = 5 * 1024 * 1024;
+export const QUERY_PAGE_SIZE = 1000;
 
 const localEndpoint = isLocalMode() ? LOCALSTACK_ENDPOINT : undefined;
 const s3Endpoint = process.env.S3_ENDPOINT || localEndpoint;
@@ -210,13 +214,13 @@ function csvEscape(value: unknown): string {
   return `"${(text ?? '').replace(/"/g, '""')}"`;
 }
 
-function serializar(items: RespuestaItem[], formato: FormatoExport): string {
+function serializar(items: RespuestaItem[], formato: FormatoExport, incluirCabecera: boolean): string {
   if (formato === 'jsonl') {
     return items.map((item) => JSON.stringify(proyectar(item))).join('\n') + (items.length ? '\n' : '');
   }
-  const header = CAMPOS_EXPORT.join(',');
   const rows = items.map((item) => CAMPOS_EXPORT.map((campo) => csvEscape(proyectar(item)[campo])).join(','));
-  return [header, ...rows].join('\n') + '\n';
+  const lineas = [...(incluirCabecera && items.length > 0 ? [CAMPOS_EXPORT.join(',')] : []), ...rows];
+  return lineas.length ? lineas.join('\n') + '\n' : '';
 }
 
 async function consultarPagina(
@@ -244,7 +248,7 @@ async function consultarPagina(
   };
 }
 
-export async function procesarExportJob(jobId: string, deps: ExportDeps = {}): Promise<void> {
+async function procesarExportJobInterno(jobId: string, deps: ExportDeps = {}): Promise<void> {
   const s3 = deps.s3 ?? s3Default;
   const job = await leerJob(jobId, deps);
   if (!job || job.estado === 'completado') return;
@@ -268,24 +272,30 @@ export async function procesarExportJob(jobId: string, deps: ExportDeps = {}): P
       }),
     );
     job.upload_id = creado.UploadId;
+    // Persistir el upload_id antes de subir la primera parte: si falla,
+    // marcarError puede abortar el multipart y un reintento empieza limpio.
+    await guardarJob(job, deps);
   }
 
-  let procesados = 0;
   let estadoIdx = job.estado_idx;
   let exclusive = job.last_evaluated_key;
   const items: RespuestaItem[] = [];
+  const incluirCabecera = job.parts.length === 0;
+  const minPartBytes = deps.minPartBytes ?? MIN_PART_BYTES;
+  let body = '';
 
-  while (estadoIdx < estados.length && procesados < MAX_RECORDS_PER_INVOCATION) {
-    const limite = Math.min(1000, MAX_RECORDS_PER_INVOCATION - procesados);
-    const pagina = await consultarPagina(estadoIdx, estados, exclusive, limite, deps);
+  // Acumula páginas hasta alcanzar el mínimo de parte (o agotar los datos).
+  // Así ninguna parte intermedia queda por debajo de los 5 MiB de S3.
+  while (estadoIdx < estados.length) {
+    const pagina = await consultarPagina(estadoIdx, estados, exclusive, QUERY_PAGE_SIZE, deps);
     items.push(...pagina.items);
-    procesados += pagina.items.length;
     estadoIdx = pagina.nextEstadoIdx;
     exclusive = pagina.lastKey;
-    if (pagina.lastKey) break;
+
+    body = serializar(items, job.formato, incluirCabecera);
+    if (Buffer.byteLength(body, 'utf8') >= minPartBytes) break;
   }
 
-  const body = serializar(items, job.formato);
   if (body.length > 0) {
     const partNumber = job.parts.length + 1;
     const uploaded = await s3.send(
@@ -341,12 +351,15 @@ export async function procesarExportJob(jobId: string, deps: ExportDeps = {}): P
       }
     }
   } else {
+    const partes = [...new Map(job.parts.map((parte) => [parte.PartNumber, parte])).values()].sort(
+      (a, b) => a.PartNumber - b.PartNumber,
+    );
     await s3.send(
       new CompleteMultipartUploadCommand({
         Bucket: bucketName(),
         Key: outputKey(job),
         UploadId: job.upload_id,
-        MultipartUpload: { Parts: job.parts },
+        MultipartUpload: { Parts: partes },
       }),
     );
   }
@@ -356,6 +369,47 @@ export async function procesarExportJob(jobId: string, deps: ExportDeps = {}): P
   job.total_registros = job.registros_procesados;
   job.actualizado_en = (deps.now ? deps.now() : new Date()).toISOString();
   await guardarJob(job, deps);
+}
+
+async function marcarError(jobId: string, error: unknown, deps: ExportDeps): Promise<void> {
+  const s3 = deps.s3 ?? s3Default;
+  const job = await leerJob(jobId, deps).catch(() => undefined);
+  if (!job || job.estado === 'completado') return;
+
+  if (job.upload_id) {
+    try {
+      await s3.send(
+        new AbortMultipartUploadCommand({
+          Bucket: bucketName(),
+          Key: outputKey(job),
+          UploadId: job.upload_id,
+        }),
+      );
+    } catch {
+      // El upload pudo haber fallado antes de crearse; no impide registrar el error.
+    }
+  }
+
+  job.estado = 'error';
+  job.mensaje = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+  job.actualizado_en = (deps.now ? deps.now() : new Date()).toISOString();
+  // Un reintento de SQS empieza un upload nuevo desde el inicio.
+  job.upload_id = undefined;
+  job.parts = [];
+  job.last_evaluated_key = undefined;
+  job.estado_idx = 0;
+  job.registros_procesados = 0;
+  job.progreso = undefined;
+  await guardarJob(job, deps).catch(() => undefined);
+}
+
+export async function procesarExportJob(jobId: string, deps: ExportDeps = {}): Promise<void> {
+  try {
+    await procesarExportJobInterno(jobId, deps);
+  } catch (error) {
+    await marcarError(jobId, error, deps);
+    throw error;
+  }
 }
 
 export { nowIso };

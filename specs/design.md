@@ -783,16 +783,16 @@ El procesamiento puede superar los 300 s para datasets muy grandes. Para soporta
 1. Lee `exports/jobs/{job_id}.json` para obtener parámetros y el checkpoint anterior (`last_evaluated_key`, `upload_id`, `parts`).
 2. Actualiza el archivo de estado a `"procesando"`.
 3. Si no existe `upload_id` todavía: inicia multipart upload con `CreateMultipartUpload`, guarda `upload_id` en el checkpoint.
-4. Procesa hasta `MAX_RECORDS_PER_INVOCATION` registros (propuesta: 10.000) mediante `Query` en GSI `estado_revision-timestamp-index`, usando `ExclusiveStartKey = last_evaluated_key`.
+4. Procesa páginas de 1.000 registros mediante `Query` en GSI `estado_revision-timestamp-index` (usando `ExclusiveStartKey = last_evaluated_key`) y acumula hasta que la parte serializada alcance al menos 5 MiB (`MIN_PART_BYTES`), o se agoten los datos. S3 exige ≥ 5 MiB por parte salvo la última.
 5. Escribe la parte procesada a S3 con `UploadPart`, guarda el `ETag` y el `PartNumber` en la lista `parts` del checkpoint.
 6. Guarda el checkpoint actualizado (`last_evaluated_key`, `upload_id`, `parts`, `registros_procesados`) en `exports/jobs/{job_id}.json`.
 7. Si quedan más registros (`last_evaluated_key` no es null): encola un nuevo mensaje en `ExportQueue` con `{ "job_id", "continuacion": true }`. La Lambda termina sin completar el upload.
 8. Si no quedan más registros: llama a `CompleteMultipartUpload` con todas las `parts`. Actualiza el estado del job a `"completado"` con `s3_key` (no `download_url` — la URL se genera al consultar `GET /admin/export/{job_id}`).
-9. Si falla: llama a `AbortMultipartUpload` si existe `upload_id`. Actualiza estado a `"error"`. La DLQ recibe el mensaje tras 3 intentos.
+9. Si falla: llama a `AbortMultipartUpload` si existe `upload_id`. Actualiza estado a `"error"`. El handler **propaga** el error en eventos SQS (no lo convierte en respuesta HTTP), para que la cola reintente y, tras 3 intentos, entregue el mensaje a la DLQ. La cola entrega de a un mensaje (`BatchSize: 1`).
 
 **Idempotencia:** si la Lambda recibe el mismo `job_id` dos veces (SQS puede re-entregar), verifica el checkpoint. Si `upload_id` y `last_evaluated_key` ya existen, retoma desde el punto guardado sin duplicar partes. Si el upload ya fue completado, retorna sin hacer nada.
 
-**Permisos S3 adicionales:** `export` necesita `s3:PutObject` para escribir el archivo y `s3:GetObject` para leerlo al generar la presigned URL. Ver §8.3.
+**Permisos S3:** `export` necesita `s3:PutObject` (cubre `CreateMultipartUpload`, `UploadPart` y `CompleteMultipartUpload`), `s3:GetObject` para leer el archivo/estado y `s3:AbortMultipartUpload` para abortar. Ver §8.3.
 
 ---
 

@@ -34,23 +34,44 @@ export async function obtenerMetricas(deps: MetricsDeps = {}): Promise<MetricsRe
   const now = deps.now ? deps.now() : new Date();
   const desde = new Date(now.getTime() - VENTANA_ACTIVOS_MS).toISOString();
 
-  const [aprobadas, pendientes, rechazadas] = await Promise.all(
-    (['aprobada', 'pendiente', 'rechazada'] as const).map((estado) =>
+  // Totales y desgloses: todas las aprobadas y pendientes.
+  // Activos: tres Queries separadas con la ventana deslizante en la SK.
+  const [aprobadas, pendientes, ...activasPorEstado] = await Promise.all([
+    queryAll<RespuestaItem>(
+      {
+        TableName: table('respuestas'),
+        IndexName: 'estado_revision-timestamp-index',
+        KeyConditionExpression: 'estado_revision = :estado',
+        ExpressionAttributeValues: { ':estado': 'aprobada' },
+      },
+      client,
+    ),
+    queryAll<RespuestaItem>(
+      {
+        TableName: table('respuestas'),
+        IndexName: 'estado_revision-timestamp-index',
+        KeyConditionExpression: 'estado_revision = :estado',
+        ExpressionAttributeValues: { ':estado': 'pendiente' },
+      },
+      client,
+    ),
+    ...(['aprobada', 'pendiente', 'rechazada'] as const).map((estado) =>
       queryAll<RespuestaItem>(
         {
           TableName: table('respuestas'),
           IndexName: 'estado_revision-timestamp-index',
-          KeyConditionExpression: 'estado_revision = :estado',
-          ExpressionAttributeValues: { ':estado': estado },
+          KeyConditionExpression: 'estado_revision = :estado AND #timestamp >= :desde',
+          ExpressionAttributeNames: { '#timestamp': 'timestamp' },
+          ExpressionAttributeValues: { ':estado': estado, ':desde': desde },
         },
         client,
       ),
     ),
-  );
+  ]);
 
   const activos = new Set<string>();
-  for (const item of [...aprobadas, ...pendientes, ...rechazadas]) {
-    if (item.timestamp >= desde && item.speaker_uuid) activos.add(item.speaker_uuid);
+  for (const item of activasPorEstado.flat()) {
+    if (item.speaker_uuid) activos.add(item.speaker_uuid);
   }
 
   const porVariante: Record<string, number> = {};

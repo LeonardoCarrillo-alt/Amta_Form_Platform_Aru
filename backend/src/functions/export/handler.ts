@@ -44,15 +44,16 @@ function esSqs(event: unknown): boolean {
 
 export function createExportHandler(deps: ExportDeps = {}) {
   return async (event: unknown): Promise<HttpResponse> => {
-    try {
-      if (esSqs(event)) {
-        for (const record of (event as EventoHttp).Records ?? []) {
-          const body = JSON.parse(record.body ?? '{}') as { job_id?: string };
-          if (body.job_id) await procesarExportJob(body.job_id, deps);
-        }
-        return jsonResponse({ ok: true });
+    // SQS: los errores se propagan para que la cola reintente y termine en la DLQ.
+    if (esSqs(event)) {
+      for (const record of (event as EventoHttp).Records ?? []) {
+        const body = JSON.parse(record.body ?? '{}') as { job_id?: string };
+        if (body.job_id) await procesarExportJob(body.job_id, deps);
       }
+      return jsonResponse({ ok: true });
+    }
 
+    try {
       requireGroup(event, 'Admins');
       const method = metodo(event);
       const path = ruta(event);
