@@ -738,6 +738,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T3.4, T2.4 |
 | Archivos | `frontend/src/features/admin/lexicon/` |
+| Estado | Completada (validación local) — resumen de importación con fila/campo/motivo, cuatro estados diferenciados por color y paginación con `next_token`. Pruebas de UI y build pasan; falta validar con backend real. |
 
 **Criterios de aceptación:**
 - Resumen de importación muestra motivo por fila rechazada.
@@ -756,6 +757,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T3.4, T2.5 |
 | Archivos | `frontend/src/features/admin/users/` |
+| Estado | Completada (validación local) — tabla sin PII, acciones separadas de verificación y cuenta, y suspensión que conserva la verificación. Pruebas de UI y build pasan; falta validar con backend real. |
 
 **Criterios de aceptación:**
 - Ninguna fila muestra nombre, email o cognito_sub.

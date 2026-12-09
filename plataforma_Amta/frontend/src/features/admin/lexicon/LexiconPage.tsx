@@ -132,14 +132,14 @@ export function LexiconPage() {
         aria-labelledby="importar-titulo"
       >
         <div>
-          <h2 id="importar-titulo">Sube tu CSV o Excel</h2>
+          <h2 id="importar-titulo">Sube tu CSV o Excel (.xlsx)</h2>
           <p className="aru-muted">Arrastra el archivo aquí o selecciónalo. Columnas: texto_es, tipo (palabra o frase) y categoria.</p>
         </div>
         <div className="aru-dropzone__actions">
           <input
             ref={fileRef}
             type="file"
-            accept=".csv,.xlsx,.xls,text/csv"
+            accept=".csv,.xlsx,text/csv"
             className="visually-hidden"
             id="archivo-lexico"
             onChange={(e) => void importFile(e.target.files?.[0])}
