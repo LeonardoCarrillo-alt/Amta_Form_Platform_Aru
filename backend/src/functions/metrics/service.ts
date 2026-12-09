@@ -8,6 +8,15 @@ import type { RespuestaItem } from '../../lib/types';
 export const TOTAL_MUESTRAS_META = 100_000;
 export const VENTANA_ACTIVOS_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Atributos que realmente usa cada consulta. Reducen la transferencia y la
+ * memoria de la Lambda (no las RCU: DynamoDB cobra la lectura del ítem
+ * completo aunque se proyecten menos atributos).
+ */
+export const PROYECCION_APROBADAS = 'variante_dialectal, categoria, tipo, duracion_audio_seg';
+export const PROYECCION_PENDIENTES = 'respuesta_id';
+export const PROYECCION_ACTIVOS = 'speaker_uuid';
+
 export interface MetricsDeps {
   client?: DocumentClient;
   now?: () => Date;
@@ -43,6 +52,7 @@ export async function obtenerMetricas(deps: MetricsDeps = {}): Promise<MetricsRe
         IndexName: 'estado_revision-timestamp-index',
         KeyConditionExpression: 'estado_revision = :estado',
         ExpressionAttributeValues: { ':estado': 'aprobada' },
+        ProjectionExpression: PROYECCION_APROBADAS,
       },
       client,
     ),
@@ -52,6 +62,7 @@ export async function obtenerMetricas(deps: MetricsDeps = {}): Promise<MetricsRe
         IndexName: 'estado_revision-timestamp-index',
         KeyConditionExpression: 'estado_revision = :estado',
         ExpressionAttributeValues: { ':estado': 'pendiente' },
+        ProjectionExpression: PROYECCION_PENDIENTES,
       },
       client,
     ),
@@ -62,6 +73,7 @@ export async function obtenerMetricas(deps: MetricsDeps = {}): Promise<MetricsRe
           IndexName: 'estado_revision-timestamp-index',
           KeyConditionExpression: 'estado_revision = :estado AND #timestamp >= :desde',
           ExpressionAttributeNames: { '#timestamp': 'timestamp' },
+          ProjectionExpression: PROYECCION_ACTIVOS,
           ExpressionAttributeValues: { ':estado': estado, ':desde': desde },
         },
         client,

@@ -151,13 +151,45 @@ describe('T6.3 Exportación', () => {
     vi.useRealTimers()
   })
 
-  it('muestra un mensaje si la exportación falla', async () => {
+  it('un error transitorio no corta la consulta: si SQS reintenta y termina, muestra la descarga', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
     sessionStorage.setItem('aru:export-job', 'job-x')
-    renderWith(<ExportPage />, {
-      getMetrics: vi.fn().mockRejectedValue(new Error('x')),
-      getExport: vi.fn().mockResolvedValue({ estado: 'error', mensaje: 'Sin permisos de S3' }),
+    const getExport = vi
+      .fn()
+      .mockResolvedValueOnce({ estado: 'error', mensaje: 'S3 caído' })
+      .mockResolvedValueOnce({ estado: 'procesando' })
+      .mockResolvedValue({ estado: 'completado', total_registros: 3, download_url: 'blob:1' })
+    renderWith(<ExportPage />, { getMetrics: vi.fn().mockRejectedValue(new Error('x')), getExport })
+
+    expect(await screen.findByText(/lo reintentará automáticamente/)).toBeTruthy()
+    expect(screen.queryByText(/La exportación falló/)).toBeNull()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
     })
-    expect(await screen.findByText(/La exportación falló: Sin permisos de S3/)).toBeTruthy()
+    await waitFor(() => expect(screen.getByText('Generando el archivo…')).toBeTruthy())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000)
+    })
+    await waitFor(() => expect(screen.getByText(/Exportación lista/)).toBeTruthy())
+  })
+
+  it('pasado el margen de reintentos, el error es definitivo', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true })
+    sessionStorage.setItem('aru:export-job', 'job-x')
+    const getExport = vi.fn().mockResolvedValue({ estado: 'error', mensaje: 'Sin permisos de S3' })
+    renderWith(<ExportPage />, { getMetrics: vi.fn().mockRejectedValue(new Error('x')), getExport })
+
+    expect(await screen.findByText(/lo reintentará automáticamente/)).toBeTruthy()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(96 * 60 * 1000)
+    })
+    await waitFor(() => expect(screen.getByText(/La exportación falló: Sin permisos de S3/)).toBeTruthy())
+    const llamadas = getExport.mock.calls.length
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
+    })
+    expect(getExport.mock.calls.length).toBe(llamadas) // deja de consultar
   })
 })
 

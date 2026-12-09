@@ -118,6 +118,19 @@ describe('T6.1 métricas', () => {
       expect(query.ExpressionAttributeValues?.[':desde']).toBe(DESDE);
     }
 
+    // Solo se piden los atributos que se usan (menos transferencia y memoria).
+    const porEstado = (estado: string) =>
+      queries.find(
+        (q) =>
+          q.ExpressionAttributeValues?.[':estado'] === estado &&
+          !String(q.KeyConditionExpression).includes('#timestamp'),
+      );
+    expect(porEstado('aprobada')?.ProjectionExpression).toBe(
+      'variante_dialectal, categoria, tipo, duracion_audio_seg',
+    );
+    expect(porEstado('pendiente')?.ProjectionExpression).toBe('respuesta_id');
+    for (const query of activas) expect(query.ProjectionExpression).toBe('speaker_uuid');
+
     const comandos = (fake.send.mock.calls as unknown[][]).map(([cmd]) => cmd);
     expect(comandos.some((cmd) => cmd instanceof ScanCommand)).toBe(false);
     expect(comandos.filter((cmd) => cmd instanceof QueryCommand)).toHaveLength(5);

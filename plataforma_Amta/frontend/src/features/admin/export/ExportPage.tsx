@@ -13,7 +13,7 @@ export function ExportPage() {
   const [metrics, setMetrics] = useState<Metrics | null>(null)
   const [downloading, setDownloading] = useState(false)
   const [downloadError, setDownloadError] = useState<string | null>(null)
-  const { status, error, start, freshDownloadUrl, reset } = useExportJob()
+  const { status, error, retrying, start, freshDownloadUrl, reset } = useExportJob()
 
   useEffect(() => {
     api.getMetrics().then(setMetrics).catch(() => setMetrics(null))
@@ -158,7 +158,20 @@ export function ExportPage() {
           </div>
         )}
 
-        {status?.estado === 'error' && (
+        {status?.estado === 'error' && retrying && (
+          <div className="aru-alert aru-alert--warning" role="status" aria-live="polite">
+            <p>
+              <strong>Hubo un problema al generar el archivo{status.mensaje ? ` (${status.mensaje})` : ''}.</strong>{' '}
+              El sistema lo reintentará automáticamente; puede tardar hasta 30 minutos. Puedes dejar esta página
+              abierta: seguimos consultando el estado.
+            </p>
+            <button type="button" className="aru-btn aru-btn--secondary" onClick={reset}>
+              Empezar una nueva exportación
+            </button>
+          </div>
+        )}
+
+        {status?.estado === 'error' && !retrying && (
           <div className="aru-alert aru-alert--error" role="alert">
             <p>La exportación falló{status.mensaje ? `: ${status.mensaje}` : '.'} Puedes intentarlo de nuevo.</p>
             <button type="button" className="aru-btn aru-btn--secondary" onClick={reset}>
