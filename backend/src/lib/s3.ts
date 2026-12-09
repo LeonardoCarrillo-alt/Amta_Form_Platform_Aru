@@ -27,16 +27,24 @@ export const DEFAULT_AUDIO_TTL_SECONDS = 900; // 15 min
 export type S3 = S3Client;
 
 const endpoint = process.env.S3_ENDPOINT || (isLocalMode() ? LOCALSTACK_ENDPOINT : undefined);
+const publicEndpoint = process.env.S3_PUBLIC_ENDPOINT;
+
+function localClient(clientEndpoint: string): S3Client {
+  return new S3Client({
+    endpoint: clientEndpoint,
+    forcePathStyle: true,
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+    responseChecksumValidation: 'WHEN_REQUIRED',
+  });
+}
 
 // LocalStack/MinIO requieren path-style para buckets y URLs presignadas locales.
-const defaultClient = endpoint
-  ? new S3Client({
-      endpoint,
-      forcePathStyle: true,
-      requestChecksumCalculation: 'WHEN_REQUIRED',
-      responseChecksumValidation: 'WHEN_REQUIRED',
-    })
-  : new S3Client({});
+const defaultClient = endpoint ? localClient(endpoint) : new S3Client({});
+
+// Las URLs presignadas las consume el navegador (host), no la Lambda (contenedor).
+// En Docker Desktop el gateway interno no es accesible desde el host, por eso
+// permite un endpoint público distinto para firmar.
+const signingClient = publicEndpoint ? localClient(publicEndpoint) : defaultClient;
 
 export function isAudioContentType(value: unknown): value is AudioContentType {
   return typeof value === 'string' && (AUDIO_CONTENT_TYPES as readonly string[]).includes(value);
@@ -90,7 +98,7 @@ export async function createAudioUploadPost(
     expiresInSeconds?: number;
     maxBytes?: number;
   },
-  client: S3 = defaultClient,
+  client: S3 = signingClient,
 ): Promise<PresignedPost> {
   const result = await createPresignedPost(client, {
     Bucket: args.bucket,
@@ -112,7 +120,7 @@ export async function createAudioUploadPost(
 /** Genera una presigned GET para reproducir un audio. */
 export async function createAudioDownloadUrl(
   args: { bucket: string; key: string; expiresInSeconds?: number },
-  client: S3 = defaultClient,
+  client: S3 = signingClient,
 ): Promise<string> {
   return getSignedUrl(
     client,

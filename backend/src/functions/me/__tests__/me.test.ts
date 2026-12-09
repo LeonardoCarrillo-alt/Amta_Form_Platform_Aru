@@ -137,6 +137,28 @@ describe('T2.2 GET /me', () => {
     });
   });
 
+  it('en modo local crea el usuario sin llamar a Cognito', async () => {
+    const { client } = fakeClient({ query: () => ({ Items: [] }), put: () => ({}) });
+    const anteriorSam = process.env.AWS_SAM_LOCAL;
+    const anteriorEntorno = process.env.ENVIRONMENT;
+    process.env.AWS_SAM_LOCAL = 'true';
+    process.env.ENVIRONMENT = 'local';
+    try {
+      const perfil = await obtenerPerfil(auth({ groups: [] }), {
+        client,
+        newId: () => USER_ID,
+        now: () => new Date('2026-12-05T12:00:00.000Z'),
+      });
+      expect(perfil.user_id).toBe(USER_ID);
+      expect(perfil.consentimiento_aceptado).toBe(false);
+    } finally {
+      if (anteriorSam === undefined) delete process.env.AWS_SAM_LOCAL;
+      else process.env.AWS_SAM_LOCAL = anteriorSam;
+      if (anteriorEntorno === undefined) delete process.env.ENVIRONMENT;
+      else process.env.ENVIRONMENT = anteriorEntorno;
+    }
+  });
+
   it('no vuelve a crear ni a asignar grupo si el usuario ya existe', async () => {
     const addToGroup = jest.fn(async () => undefined);
     const { client, send } = fakeClient({ query: () => ({ Items: [usuario()] }) });

@@ -11,6 +11,12 @@ QUEUE_URL="${EXPORT_QUEUE_URL:-http://127.0.0.1:4566/000000000000/aru-export-que
 ENDPOINT="${LOCALSTACK_ENDPOINT:-http://127.0.0.1:4566}"
 REGION="${AWS_REGION:-us-east-1}"
 
+# Credenciales ficticias para la API local de LocalStack/AWS CLI.
+export AWS_ACCESS_KEY_ID="${ARU_LOCAL_AWS_ACCESS_KEY_ID:-test}"
+export AWS_SECRET_ACCESS_KEY="${ARU_LOCAL_AWS_SECRET_ACCESS_KEY:-test}"
+unset AWS_SESSION_TOKEN
+export AWS_REGION="$REGION"
+
 message_json="$(
   aws sqs receive-message \
     --queue-url "$QUEUE_URL" \

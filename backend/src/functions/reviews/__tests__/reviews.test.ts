@@ -118,11 +118,13 @@ function aplicarUpdate(mundo: Mundo, input: any): Record<string, unknown> {
     const expr = String(input.UpdateExpression);
 
     if (expr.includes('en_revision_hasta = :hasta')) {
-      const soloPendiente = String(input.ConditionExpression ?? '').includes('estado_revision = :pendiente');
+      const condition = String(input.ConditionExpression ?? '');
+      const soloPendiente = condition.includes('estado_revision = :pendiente');
       if (soloPendiente && item.estado_revision !== 'pendiente') throw condicional();
       if (
         item.en_revision_hasta &&
-        new Date(item.en_revision_hasta).getTime() >= new Date(values[':ahora']).getTime()
+        new Date(item.en_revision_hasta).getTime() >= new Date(values[':ahora']).getTime() &&
+        item.en_revision_por !== values[':revisor']
       ) {
         throw condicional();
       }
@@ -404,6 +406,16 @@ describe('T4.1 POST /reviews', () => {
     await expect(
       crearRevision(REVISOR_1, { respuesta_id: 'r-1', decision: 'aprobada' }, d),
     ).rejects.toMatchObject({ statusCode: 409, code: 'reserva_invalida' });
+  });
+
+  it('el mismo revisor puede renovar su reserva activa', async () => {
+    const mundo = crearMundo([reservada('r-1')]);
+    const { deps: d } = deps(mundo);
+
+    const muestra = await reservarMuestra('r-1', REVISOR_1, d);
+
+    expect(muestra.respuesta_id).toBe('r-1');
+    expect(mundo.respuestas.get('r-1')?.en_revision_por).toBe(REVISOR_1);
   });
 
   it('re-revisión de una muestra aprobada funciona vía reserve', async () => {

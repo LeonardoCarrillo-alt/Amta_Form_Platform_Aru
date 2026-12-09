@@ -6,6 +6,7 @@ import { CognitoIdentityProviderClient, AdminAddUserToGroupCommand } from '@aws-
 import { ForbiddenError, ValidationError } from '../../lib/errors';
 import { getItem, putItem, updateItem, table, type DocumentClient } from '../../lib/dynamo';
 import { getUsuarioByCognitoSub } from '../../lib/usuarios';
+import { isLocalMode } from '../../lib/local';
 import type { AuthContext } from '../../lib/auth';
 import { VARIANTES_DIALECTALES, type LoteItem, type UsuarioItem, type VarianteDialectal } from '../../lib/types';
 
@@ -19,6 +20,8 @@ export interface MeDeps {
 const cognito = new CognitoIdentityProviderClient({});
 
 async function addUserToCollaborators(auth: AuthContext): Promise<void> {
+  // En SAM Local no hay Cognito; el bypass local ya envía x-local-groups.
+  if (isLocalMode()) return;
   const userPoolId = process.env.USER_POOL_ID;
   if (!userPoolId) {
     throw new Error('Falta la variable de entorno USER_POOL_ID.');
