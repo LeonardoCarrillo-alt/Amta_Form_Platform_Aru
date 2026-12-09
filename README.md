@@ -140,6 +140,8 @@ Las URLs presignadas (subida de audio, reproducción en auditoría y descarga de
 
 `scripts/local/create-env.sh` no sobrescribe `backend/env.local.json`: si ya existe, solo agrega las claves nuevas que falten.
 
+> **Importante:** si ejecutas `sam build` mientras `scripts/local/run-backend.sh` está corriendo, los contenedores de SAM montan un directorio que ya cambió y las invocaciones fallan con `Cannot find module 'handler'`. Detén el backend, vuelve a construirlo y arráncalo de nuevo.
+
 ### Pruebas
 
 ```bash
