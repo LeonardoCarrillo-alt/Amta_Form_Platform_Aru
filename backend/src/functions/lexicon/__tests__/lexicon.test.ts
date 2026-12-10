@@ -396,6 +396,42 @@ describe('T2.4 POST /admin/lexicon/import', () => {
     expect(resultado).toMatchObject({ importadas: 2, rechazadas: 0 });
   });
 
+  it('importa un .xlsx cuando el proxy local envía el multipart en base64', async () => {
+    const workbook = new ExcelJS.Workbook();
+    const hoja = workbook.addWorksheet('Léxico');
+    hoja.addRow(['texto_es', 'tipo', 'categoria']);
+    hoja.addRow(['luna', 'palabra', 'naturaleza']);
+    hoja.addRow(['buenos días', 'frase', 'saludos']);
+    const xlsx = Buffer.from((await workbook.xlsx.writeBuffer()) as ArrayBuffer);
+
+    const raw = Buffer.concat([
+      Buffer.from(
+        `--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="lexico.xlsx"\r\n` +
+          'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n',
+      ),
+      xlsx,
+      Buffer.from(`\r\n--${BOUNDARY}--\r\n`),
+    ]);
+
+    const fake = fakeClient({ batchWrite: () => ({ UnprocessedItems: {} }) });
+    const handler = createLexiconHandler({ client: fake.client, newId: idsSecuenciales() });
+
+    const respuesta = await handler(
+      evento({
+        method: 'POST',
+        path: '/admin/lexicon/import',
+        rawBody: raw.toString('base64'),
+        headers: {
+          'content-type': `multipart/form-data; boundary=${BOUNDARY}`,
+          'x-aru-body-encoding': 'base64',
+        },
+      }),
+    );
+
+    expect(respuesta.statusCode).toBe(200);
+    expect(JSON.parse(respuesta.body)).toMatchObject({ importadas: 2, rechazadas: 0 });
+  });
+
   it('rechaza un formato no soportado con 400', async () => {
     const fake = fakeClient({});
     const resultado = importarLexico(

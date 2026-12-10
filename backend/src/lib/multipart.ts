@@ -39,7 +39,12 @@ export function parseMultipartFile(event: unknown, field = 'file'): Promise<Arch
     });
   }
 
-  const buffer = Buffer.from(body, isBase64Encoded ? 'base64' : 'utf8');
+  // El proxy local reenvía multipart como base64 para no perder bytes binarios.
+  const encodingProxy = getHeader(event, 'x-aru-body-encoding');
+  const buffer =
+    encodingProxy === 'base64'
+      ? Buffer.from(body, 'base64')
+      : Buffer.from(body, isBase64Encoded ? 'base64' : 'utf8');
 
   return new Promise<ArchivoSubido>((resolve, reject) => {
     let settled = false;
