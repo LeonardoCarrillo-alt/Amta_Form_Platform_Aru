@@ -15,6 +15,7 @@ import { parseBody, parseQuery, uuidV4Schema } from '../../lib/validation';
 import {
   crearRevision,
   listarRevisiones,
+  obtenerMuestra,
   obtenerSiguienteMuestra,
   reservarMuestra,
   type ReviewsDeps,
@@ -80,6 +81,12 @@ export function createReviewsHandler(deps: ReviewsDeps = {}) {
       const reserveMatch = /^\/reviews\/([^/]+)\/reserve$/.exec(path);
       if (method === 'POST' && reserveMatch) {
         return jsonResponse(await reservarMuestra(reserveMatch[1], auth.cognitoSub, deps));
+      }
+
+      // Solo lectura (Historial): no reserva ni modifica la muestra.
+      const sampleMatch = /^\/reviews\/([^/]+)\/sample$/.exec(path);
+      if (method === 'GET' && sampleMatch) {
+        return jsonResponse(await obtenerMuestra(sampleMatch[1], deps));
       }
 
       if (method === 'POST' && path === '/reviews') {

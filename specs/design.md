@@ -689,6 +689,13 @@ Límite seguro: 1 (Lote) + 1 (Usuario) + 49 (Asignaciones) + 49 (Lexico) = 100 a
 - **Respuesta 200:** muestra completa con `audio_url`.
 - **Respuesta 409:** si la muestra está siendo revisada por otro revisor.
 
+#### `GET /reviews/{respuesta_id}/sample` *(solo lectura, Historial)*
+- **Grupo:** Reviewers, Admins
+- **Lógica:** `GetItem` en `Respuestas` y presigned GET del `audio_key` y de cada `variantes[].audio_key` (TTL 15 min). **No reserva ni escribe nada**; no expone `en_revision_por` ni `en_revision_hasta`.
+- **Uso:** el panel de detalle del Historial (T4.3) muestra la traducción, variantes, comentario y audio de una muestra ya revisada sin tener que pasar por «Cambiar decisión».
+- **Respuesta 200:** muestra completa con `audio_url`, `variantes[].audio_url` y `estado_revision`.
+- **Respuesta 404:** `respuesta_no_encontrada`.
+
 #### `POST /reviews`
 - **Grupo:** Reviewers, Admins
 - **Body:**

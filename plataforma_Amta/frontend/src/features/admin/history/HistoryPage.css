@@ -142,3 +142,45 @@
     flex: 1 1 140px;
   }
 }
+
+.aru-history__sample {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+.aru-history__sample .aru-label {
+  margin-top: 8px;
+}
+.aru-history__sample-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.aru-history__detail-ay {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--aru-azul);
+}
+.aru-history__variants {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.aru-history__variants li {
+  display: grid;
+  gap: 6px;
+}
+.aru-history__comment {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--aru-borde);
+  background: var(--aru-arena);
+  border-radius: 6px;
+}
+.aru-history__speaker {
+  margin: 6px 0 0;
+  font-size: 0.875rem;
+}

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AdminShell } from '../../../components/admin/AdminShell'
 import { ErrorAlert, LoadMore, StatusChip } from '../../../components/admin/common'
 import { adminErrorMessage, formatDateTime, shortId } from '../../../components/admin/format'
+import { AudioPlayer } from '../../../components/common/AudioPlayer'
 import { useApi } from '../../../services/apiContext'
-import { MOTIVOS_RECHAZO, type Decision, type MotivoRechazo, type Revision, type ReviewsQuery } from '../../../services/admin/types'
+import { MOTIVOS_RECHAZO, type Decision, type MotivoRechazo, type Revision, type ReviewSample, type ReviewsQuery } from '../../../services/admin/types'
 import './HistoryPage.css'
 
 const motivoLabel = (m?: MotivoRechazo) => MOTIVOS_RECHAZO.find((x) => x.value === m)?.label ?? '—'
@@ -49,6 +50,18 @@ export function HistoryPage() {
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<Revision | null>(null)
   const [timeline, setTimeline] = useState<Revision[] | null>(null)
+  const [sample, setSample] = useState<ReviewSample | null>(null)
+  const [sampleError, setSampleError] = useState(false)
+  const detailId = useRef<string | null>(null)
+  const detailRef = useRef<HTMLElement | null>(null)
+
+  // En móvil el detalle queda debajo de la tabla: lo traemos a la vista al abrirlo.
+  useEffect(() => {
+    if (!selected || !detailRef.current) return
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 960px)').matches) {
+      detailRef.current.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+    }
+  }, [selected])
   const [knownRevisores, setKnownRevisores] = useState<string[]>([])
   const [exporting, setExporting] = useState(false)
 
@@ -76,14 +89,33 @@ export function HistoryPage() {
   }, [load])
 
   const openDetail = async (rev: Revision) => {
+    const id = rev.respuesta_id
+    detailId.current = id
     setSelected(rev)
     setTimeline(null)
+    setSample(null)
+    setSampleError(false)
+    // Muestra completa (solo lectura, con audio) y línea de tiempo en paralelo.
+    void api
+      .getReviewSample(id)
+      .then((s) => {
+        if (detailId.current === id) setSample(s)
+      })
+      .catch(() => {
+        if (detailId.current === id) setSampleError(true)
+      })
     try {
-      const page = await api.listReviews({ respuesta_id: rev.respuesta_id, limit: 100 })
-      setTimeline([...page.items].sort((a, b) => a.fecha.localeCompare(b.fecha)))
+      const page = await api.listReviews({ respuesta_id: id, limit: 100 })
+      if (detailId.current === id) setTimeline([...page.items].sort((a, b) => a.fecha.localeCompare(b.fecha)))
     } catch {
-      setTimeline([rev])
+      if (detailId.current === id) setTimeline([rev])
     }
+  }
+
+  const closeDetail = () => {
+    detailId.current = null
+    setSelected(null)
+    setSample(null)
   }
 
   const resumen = useMemo(() => {
@@ -326,16 +358,70 @@ export function HistoryPage() {
         </section>
 
         {selected && (
-          <aside className="aru-panel aru-history__detail" aria-labelledby="detalle-titulo">
+          <aside ref={detailRef} className="aru-panel aru-history__detail" aria-labelledby="detalle-titulo">
             <div className="aru-panel__row">
               <p className="aru-label" id="detalle-titulo">
                 Detalle de la muestra
               </p>
-              <button type="button" className="aru-link" onClick={() => setSelected(null)} aria-label="Cerrar detalle">
+              <button type="button" className="aru-link" onClick={closeDetail} aria-label="Cerrar detalle">
                 ✕
               </button>
             </div>
-            <p className="aru-history__detail-es">{selected.texto_es ?? '—'}</p>
+            <p className="aru-label">Español</p>
+            <p className="aru-history__detail-es" lang="es">
+              {sample?.texto_es ?? selected.texto_es ?? '—'}
+            </p>
+
+            {!sample && !sampleError && <p className="aru-muted">Cargando la muestra…</p>}
+            {sampleError && <p className="aru-muted">No pudimos cargar la traducción ni el audio de esta muestra.</p>}
+            {sample && (
+              <div className="aru-history__sample">
+                <div className="aru-history__sample-meta">
+                  {sample.estado_revision && (
+                    <StatusChip
+                      value={sample.estado_revision}
+                      label={sample.estado_revision === 'aprobada' ? 'Aprobada' : sample.estado_revision === 'rechazada' ? 'Rechazada' : 'Pendiente'}
+                    />
+                  )}
+                  {sample.tipo && <span className="aru-chip">{sample.tipo === 'frase' ? 'Frase' : 'Palabra'}</span>}
+                  {sample.variante_dialectal && <span className="aru-chip">{sample.variante_dialectal}</span>}
+                </div>
+
+                <p className="aru-label">Traducción en aymara</p>
+                <p className="aru-history__detail-ay" lang="ay">
+                  {sample.traduccion_aymara || '—'}
+                </p>
+                <AudioPlayer src={sample.audio_url} label="audio de la traducción" durationHint={sample.duracion_audio_seg} />
+
+                {sample.variantes && sample.variantes.length > 0 && (
+                  <>
+                    <p className="aru-label">Variantes</p>
+                    <ul className="aru-history__variants">
+                      {sample.variantes.map((v, i) => (
+                        <li key={i}>
+                          <span lang="ay">{v.texto}</span>
+                          {v.region && <span className="aru-chip">{v.region}</span>}
+                          {v.audio_url && (
+                            <AudioPlayer compact src={v.audio_url} label={`audio de la variante ${i + 1}`} durationHint={v.duracion_audio_seg} />
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+
+                {sample.comentario && (
+                  <>
+                    <p className="aru-label">Comentario del colaborador</p>
+                    <p className="aru-history__comment">{sample.comentario}</p>
+                  </>
+                )}
+
+                <p className="aru-muted aru-history__speaker">
+                  {shortId(sample.speaker_uuid)} · grabado el {formatDateTime(sample.timestamp)}
+                </p>
+              </div>
+            )}
             <p className="aru-id aru-muted">Respuesta {selected.respuesta_id}</p>
             <h3 className="aru-history__timeline-title">Línea de tiempo</h3>
             {!timeline && <p className="aru-muted">Cargando…</p>}
