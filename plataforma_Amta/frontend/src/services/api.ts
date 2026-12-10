@@ -155,6 +155,7 @@ export const httpAdminApi: AdminApi = {
 
   getNextReview: () => apiRequest<ReviewSample | null>('/review/next'),
   reserveReview: (id) => apiRequest<ReviewSample>(`/reviews/${encodeURIComponent(id)}/reserve`, { method: 'POST' }),
+  getReviewSample: (id) => apiRequest<ReviewSample>(`/reviews/${encodeURIComponent(id)}/sample`),
   postReview: (input) => apiRequest<{ revision_id: string }>('/reviews', { method: 'POST', body: input }),
   listReviews: (query) => apiRequest<Page<Revision>>(`/reviews${toQuery(query)}`),
 

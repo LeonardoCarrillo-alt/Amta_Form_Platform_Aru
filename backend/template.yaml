@@ -1148,6 +1148,14 @@ Resources:
             Method: POST
             Auth:
               Authorizer: AruCognitoAuthorizer
+        GetReviewSample:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AruHttpApi
+            Path: /reviews/{respuesta_id}/sample
+            Method: GET
+            Auth:
+              Authorizer: AruCognitoAuthorizer
         PostReview:
           Type: HttpApi
           Properties:

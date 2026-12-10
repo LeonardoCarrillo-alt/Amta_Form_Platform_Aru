@@ -425,6 +425,13 @@ export function createMockAdminApi(deps: MockAdminDeps): AdminApi {
       return toSample(next)
     },
 
+    async getReviewSample(respuestaId) {
+      await net()
+      const resp = allResponses().find((r) => r.respuesta_id === respuestaId)
+      if (!resp) throw new ApiError(404, 'respuesta_no_encontrada')
+      return { ...(await toSample(resp)), estado_revision: estadoDe(read(), respuestaId) }
+    },
+
     async reserveReview(respuestaId) {
       await net()
       const resp = allResponses().find((r) => r.respuesta_id === respuestaId)

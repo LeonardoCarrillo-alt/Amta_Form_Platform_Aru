@@ -185,6 +185,8 @@ export interface AdminApi {
   /** `null` si no hay muestras pendientes (204). */
   getNextReview(): Promise<ReviewSample | null>
   reserveReview(respuestaId: string): Promise<ReviewSample>
+  /** Solo lectura (Historial): la muestra con audio, sin reservarla. */
+  getReviewSample(respuestaId: string): Promise<ReviewSample>
   postReview(input: ReviewInput): Promise<{ revision_id: string }>
   listReviews(query: ReviewsQuery): Promise<Page<Revision>>
 

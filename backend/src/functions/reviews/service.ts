@@ -136,6 +136,24 @@ export async function obtenerSiguienteMuestra(
   return null;
 }
 
+/**
+ * Consulta de solo lectura de una muestra (Historial): devuelve la respuesta
+ * con URLs firmadas del audio y de las variantes, sin reservarla ni cambiar
+ * nada. Los campos internos de reserva no se exponen.
+ */
+export async function obtenerMuestra(
+  respuestaId: string,
+  deps: ReviewsDeps = {},
+): Promise<ReturnType<typeof conAudio>> {
+  const respuesta = await getItem<RespuestaItem>(
+    { TableName: table('respuestas'), Key: { respuesta_id: respuestaId } },
+    deps.client,
+  );
+  if (!respuesta) throw new NotFoundError('Muestra no encontrada.', 'respuesta_no_encontrada');
+  const { en_revision_por: _por, en_revision_hasta: _hasta, ...visible } = respuesta;
+  return conAudio(visible as RespuestaItem, deps);
+}
+
 export async function reservarMuestra(
   respuestaId: string,
   revisorId: string,

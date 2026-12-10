@@ -263,7 +263,14 @@ describe('T4.3 Historial', () => {
         ? { items: [rev('2', 'aprobada', '2026-11-14T10:00:00Z'), rev('1', 'rechazada', '2026-11-12T10:00:00Z')], next_token: null }
         : { items: [rev('2', 'aprobada', '2026-11-14T10:00:00Z')], next_token: null },
     )
-    renderWith(<HistoryPage />, { listReviews })
+    const getReviewSample = vi.fn().mockResolvedValue({
+      ...sample,
+      respuesta_id: 'resp-1',
+      estado_revision: 'aprobada',
+      variantes: [{ texto: 'Kawkinkis utamaxa?', region: 'La Paz', audio_url: 'blob:var' }],
+    })
+    const reserveReview = vi.fn()
+    renderWith(<HistoryPage />, { listReviews, getReviewSample, reserveReview })
     await screen.findAllByText('¿Dónde está tu casa?')
     expect(screen.getByText(/puede ser lenta/)).toBeTruthy()
 
@@ -272,7 +279,16 @@ describe('T4.3 Historial', () => {
     expect(listReviews).toHaveBeenLastCalledWith(expect.objectContaining({ decision: 'rechazada' }))
 
     await act(async () => fireEvent.click(screen.getAllByRole('button', { name: /ver detalle/ })[0]))
-    const items = await screen.findAllByRole('listitem')
+    // Muestra completa en solo lectura: traducción, variantes, comentario y audio, sin reservar.
+    expect(await screen.findByText('Kawkinsa utamaxa?')).toBeTruthy()
+    expect(getReviewSample).toHaveBeenCalledWith('resp-1')
+    expect(reserveReview).not.toHaveBeenCalled()
+    expect(screen.getByText('Con mayores se dice distinto.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /audio de la traducción/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /audio de la variante 1/i })).toBeTruthy()
+
+    await waitFor(() => expect(document.querySelectorAll('.aru-timeline li').length).toBe(2))
+    const items = Array.from(document.querySelectorAll('.aru-timeline li'))
     const textos = items.map((li) => li.textContent ?? '')
     expect(textos[0]).toMatch(/rechazó/)
     expect(textos[1]).toMatch(/aprobó/)

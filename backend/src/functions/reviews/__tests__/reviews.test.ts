@@ -547,6 +547,55 @@ describe('T4.1 handler HTTP', () => {
     expect(respuesta.body).toBe('');
   });
 
+  it('GET /reviews/{id}/sample devuelve la muestra con audio sin reservarla', async () => {
+    const mundo = crearMundo([
+      respuesta('r-1', {
+        estado_revision: 'aprobada',
+        en_revision_por: REVISOR_2,
+        en_revision_hasta: FUTURO,
+        variantes: [{ texto: 'variante', region: 'La Paz', audio_key: 'audios/v.webm' }],
+      }),
+    ]);
+    const antes = { ...mundo.respuestas.get('r-1') };
+    const { fake, deps: d } = deps(mundo);
+    const handler = createReviewsHandler(d);
+
+    const res = await handler(evento('GET', '/reviews/r-1/sample'));
+
+    expect(res.statusCode).toBe(200);
+    const cuerpo = JSON.parse(res.body);
+    expect(cuerpo).toMatchObject({
+      respuesta_id: 'r-1',
+      estado_revision: 'aprobada',
+      audio_url: 'https://s3.example/audio',
+    });
+    expect(cuerpo.variantes[0].audio_url).toBe('https://s3.example/audio');
+    expect(cuerpo).not.toHaveProperty('en_revision_por');
+    expect(cuerpo).not.toHaveProperty('en_revision_hasta');
+    // Solo lectura: ni reserva ni escrituras.
+    expect(mundo.respuestas.get('r-1')).toEqual(antes);
+    const escrituras = (fake.send.mock.calls as unknown[][])
+      .map(([cmd]) => cmd?.constructor?.name)
+      .filter((n) => n !== 'GetCommand');
+    expect(escrituras).toEqual([]);
+  });
+
+  it('GET /reviews/{id}/sample responde 404 si no existe', async () => {
+    const { deps: d } = deps(crearMundo([]));
+    const res = await createReviewsHandler(d)(evento('GET', '/reviews/no-existe/sample'));
+    expect(res.statusCode).toBe(404);
+  });
+
+  it('GET /reviews/{id}/sample exige Reviewers o Admins', async () => {
+    const { deps: d } = deps(crearMundo([respuesta('r-1')]));
+    const ev = evento('GET', '/reviews/r-1/sample') as {
+      requestContext: { authorizer: { jwt: { claims: Record<string, string> } } };
+    };
+    ev.requestContext.authorizer.jwt.claims['cognito:groups'] = '[Collaborators]';
+    const res = await createReviewsHandler(d)(ev);
+    expect(res.statusCode).toBe(403);
+  });
+
   it('POST /reviews rechazado sin motivo/comment responde 400', async () => {
     const mundo = crearMundo([reservada('r-1')]);
     const { deps: d } = deps(mundo);
