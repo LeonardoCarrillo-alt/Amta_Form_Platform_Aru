@@ -30,27 +30,52 @@ function proxyHttp(req, res) {
   const target = forwardedApiPath !== null ? API_TARGET : FRONTEND_TARGET;
   const headers = { ...req.headers, host: target.host };
   const upstreamPath = forwardedApiPath !== null ? `${forwardedApiPath}${url.search}` : req.url;
-  const upstream = http.request(
-    {
-      hostname: target.hostname,
-      port: target.port,
-      path: upstreamPath,
-      method: req.method,
-      headers,
-    },
-    (upstreamRes) => {
-      res.writeHead(upstreamRes.statusCode || 502, upstreamRes.headers);
-      upstreamRes.pipe(res);
-    },
-  );
-  upstream.on('error', (error) => {
-    console.error(`proxy error -> ${target.host}: ${error.message}`);
-    if (!res.headersSent) {
-      res.writeHead(502, { 'Content-Type': 'application/json' });
+
+  // SAM Local decodifica el body como UTF-8: los archivos XLSX (binarios) se
+  // corrompen antes de llegar a la Lambda. Se reenvían como base64 y la API
+  // los decodifica al leer el multipart.
+  const contentType = String(req.headers['content-type'] || '').toLowerCase();
+  const esMultipartApi = forwardedApiPath !== null && contentType.startsWith('multipart/form-data');
+
+  const enviar = (payload) => {
+    if (payload) {
+      headers['x-aru-body-encoding'] = 'base64';
+      headers['content-length'] = String(payload.length);
     }
-    res.end(JSON.stringify({ error: 'proxy_local', code: 'proxy_local' }));
-  });
-  req.pipe(upstream);
+    const upstream = http.request(
+      {
+        hostname: target.hostname,
+        port: target.port,
+        path: upstreamPath,
+        method: req.method,
+        headers,
+      },
+      (upstreamRes) => {
+        res.writeHead(upstreamRes.statusCode || 502, upstreamRes.headers);
+        upstreamRes.pipe(res);
+      },
+    );
+    upstream.on('error', (error) => {
+      console.error(`proxy error -> ${target.host}: ${error.message}`);
+      if (!res.headersSent) {
+        res.writeHead(502, { 'Content-Type': 'application/json' });
+      }
+      res.end(JSON.stringify({ error: 'proxy_local', code: 'proxy_local' }));
+    });
+    if (payload) {
+      upstream.end(payload);
+    } else {
+      req.pipe(upstream);
+    }
+  };
+
+  if (esMultipartApi) {
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => enviar(Buffer.concat(chunks).toString('base64')));
+  } else {
+    enviar();
+  }
 }
 
 const server = http.createServer(proxyHttp);

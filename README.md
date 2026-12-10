@@ -84,6 +84,8 @@ Abrir **http://127.0.0.1:8080**.
 
 El proxy publica la API bajo `/api` y el frontend local usa `VITE_API_BASE_URL=http://127.0.0.1:8080/api`. Así las rutas SPA (`/batch`, `/consent`, `/admin/*`, etc.) no chocan con las rutas de la API.
 
+La importación de léxico en Excel (`.xlsx`) funciona a través del proxy (`http://127.0.0.1:8080`): SAM Local decodifica el body como UTF-8 y corrompe los archivos binarios, así que el proxy reenvía `multipart/form-data` en base64 (cabecera `x-aru-body-encoding: base64`).
+
 Comprobación rápida:
 
 ```bash
