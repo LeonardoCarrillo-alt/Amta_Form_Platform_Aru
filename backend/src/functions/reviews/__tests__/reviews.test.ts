@@ -210,6 +210,9 @@ function aplicarFiltrosRevisiones(items: RevisionItem[], input: any): RevisionIt
   if (expr.includes('#motivo = :motivo')) {
     resultado = resultado.filter((r) => r.motivo === values[':motivo']);
   }
+  if (expr.includes('#speaker_uuid = :speaker_uuid')) {
+    resultado = resultado.filter((r) => r.speaker_uuid === values[':speaker_uuid']);
+  }
   return resultado;
 }
 
@@ -250,7 +253,7 @@ function cliente(mundo: Mundo) {
         if (input.IndexName === 'respuesta_id-fecha-index') {
           items = items.filter((r) => r.respuesta_id === input.ExpressionAttributeValues?.[':key']);
         }
-        return { Items: items };
+        return { Items: aplicarFiltrosRevisiones(items, input) };
       }
       return { Items: [] };
     },
@@ -340,6 +343,7 @@ describe('T4.1 POST /reviews', () => {
       estado_anterior: 'pendiente',
       texto_es: 'agua',
       categoria: 'naturaleza',
+      speaker_uuid: 'speaker-1',
     });
     expect(mundo.lexico.get('palabra-r-1')?.aprobadas_texto).toBe(1);
     expect(mundo.lexico.get('palabra-r-1')?.aprobadas_audio).toBe(1);
@@ -678,5 +682,73 @@ describe('T4.1 GET /reviews', () => {
       input?: { IndexName?: string };
     };
     expect(query?.input?.IndexName).toBe('revisor_id-fecha-index');
+  });
+
+  it('filtra por colaborador con speaker_uuid desnormalizado', async () => {
+    const mundo = crearMundo();
+    const revision = (id: string, speaker: string) => ({
+      revision_id: id,
+      respuesta_id: `resp-${id}`,
+      revisor_id: REVISOR_1,
+      decision: 'aprobada' as const,
+      tipo_revision: 'manual' as const,
+      fecha: '2026-12-01T10:00:00.000Z',
+      texto_es: 'agua',
+      speaker_uuid: speaker,
+    });
+    mundo.revisiones.push(revision('rev-1', 'speaker-a'), revision('rev-2', 'speaker-b'));
+    const { fake, deps: d } = deps(mundo);
+
+    const resultado = await listarRevisiones({ colaborador_id: 'speaker-a' }, d);
+
+    expect(resultado.items.map((r) => r.revision_id)).toEqual(['rev-1']);
+    const scan = (fake.send.mock.calls as unknown[][])
+      .map(([cmd]) => cmd)
+      .find((cmd) => cmd?.constructor?.name === 'ScanCommand') as {
+      input?: { FilterExpression?: string; ExpressionAttributeValues?: Record<string, unknown> };
+    };
+    expect(scan?.input?.FilterExpression).toContain('#speaker_uuid = :speaker_uuid');
+    expect(scan?.input?.ExpressionAttributeValues?.[':speaker_uuid']).toBe('speaker-a');
+  });
+
+  it('combina el filtro de colaborador con el de revisor usando el GSI', async () => {
+    const mundo = crearMundo();
+    mundo.revisiones.push(
+      {
+        revision_id: 'rev-1',
+        respuesta_id: 'resp-1',
+        revisor_id: REVISOR_1,
+        decision: 'aprobada',
+        tipo_revision: 'manual',
+        fecha: '2026-12-01T10:00:00.000Z',
+        texto_es: 'agua',
+        speaker_uuid: 'speaker-a',
+      },
+      {
+        revision_id: 'rev-2',
+        respuesta_id: 'resp-2',
+        revisor_id: REVISOR_1,
+        decision: 'aprobada',
+        tipo_revision: 'manual',
+        fecha: '2026-12-01T11:00:00.000Z',
+        texto_es: 'fuego',
+        speaker_uuid: 'speaker-b',
+      },
+    );
+    const { fake, deps: d } = deps(mundo);
+
+    const resultado = await listarRevisiones(
+      { revisor_id: REVISOR_1, colaborador_id: 'speaker-b' },
+      d,
+    );
+
+    expect(resultado.items.map((r) => r.revision_id)).toEqual(['rev-2']);
+    const query = (fake.send.mock.calls as unknown[][])
+      .map(([cmd]) => cmd)
+      .find((cmd) => cmd?.constructor?.name === 'QueryCommand') as {
+      input?: { IndexName?: string; FilterExpression?: string };
+    };
+    expect(query?.input?.IndexName).toBe('revisor_id-fecha-index');
+    expect(query?.input?.FilterExpression).toContain('#speaker_uuid = :speaker_uuid');
   });
 });
