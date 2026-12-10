@@ -59,6 +59,11 @@ Parameters:
     Default: ""
     Description: Endpoint local de LocalStack para S3/SQS (solo SAM Local; vacío en AWS).
 
+  LocalPublicEndpoint:
+    Type: String
+    Default: ""
+    Description: Endpoint público de LocalStack para firmar URLs que consume el navegador (solo local; vacío en AWS).
+
   BudgetNotificationEmail:
     Type: String
     Default: "juancarlosguzmantecnico@gmail.com"
@@ -79,6 +84,7 @@ Globals:
         N_MAX: !Ref NMax
         DYNAMODB_ENDPOINT: !Ref LocalDynamoDbEndpoint
         S3_ENDPOINT: !Ref LocalStackEndpoint
+        S3_PUBLIC_ENDPOINT: !Ref LocalPublicEndpoint
         SQS_ENDPOINT: !Ref LocalStackEndpoint
 
 Resources:

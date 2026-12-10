@@ -90,7 +90,7 @@ async function reservar(
         UpdateExpression: 'SET en_revision_hasta = :hasta, en_revision_por = :revisor',
         ConditionExpression: `${
           soloPendiente ? 'estado_revision = :pendiente AND ' : ''
-        }(attribute_not_exists(en_revision_hasta) OR en_revision_hasta < :ahora)`,
+        }(attribute_not_exists(en_revision_hasta) OR en_revision_hasta < :ahora OR en_revision_por = :revisor)`,
         ExpressionAttributeValues: {
           ':hasta': hasta,
           ':revisor': revisorId,

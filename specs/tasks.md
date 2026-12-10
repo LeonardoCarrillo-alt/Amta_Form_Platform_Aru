@@ -2,7 +2,7 @@
 
 **Versión:** 1.4  
 **Basado en:** `PRD.md` v1.4 · `specs/requirements.md` v1.4 · `specs/design.md` v1.4  
-**Estado:** T0.1–T0.5, T1.1a, T1.1b, T1.2, T1.4, T1.6, T1.7, T1.8, T2.1–T2.5, T3.1–T3.7, T4.1, T4.2, T4.3, T5.1, T5.2, T6.1, T6.2, T6.3 y T6.4 implementadas y validadas localmente (T4.2–T6.4 con API simulada; pendiente prueba contra SAM Local). T1.3 y las nuevas funcionalidades se encuentran implementadas, pendientes de despliegue para su validación end-to-end. Los bloqueos relacionados con los permisos IAM de UploadUrlFunction y el envío de correos de AWS Budgets fueron resueltos mediante decisiones del responsable del proyecto. **Región de despliegue: `us-east-1` (Norte de Virginia).** Evidencia y detalle de los avances en specs/audit.md, sección 11.
+**Estado:** T0.1–T0.5, T1.1a, T1.1b, T1.2, T1.4, T1.6, T1.7, T1.8, T2.1–T2.5, T3.1–T3.7, T4.1, T4.2, T4.3, T5.1, T5.2, T6.1, T6.2, T6.3 y T6.4 implementadas y validadas localmente; el flujo E2E completo (colaborador, revisor, administrador, exportación) corre contra SAM Local + DynamoDB Local + LocalStack (ver «Demo local E2E» en specs/audit.md §11). T1.3 y las nuevas funcionalidades se encuentran implementadas, pendientes de despliegue para su validación end-to-end. Los bloqueos relacionados con los permisos IAM de UploadUrlFunction y el envío de correos de AWS Budgets fueron resueltos mediante decisiones del responsable del proyecto. **Región de despliegue: `us-east-1` (Norte de Virginia).** Evidencia y detalle de los avances en specs/audit.md, sección 11.
 
 **Equipo:**
 - **SC** — Sebastián Chacón: infraestructura AWS, SAM, Cognito, IAM, S3, CI/CD, monitoreo, costos, despliegue.
@@ -383,7 +383,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T1.2, T1.1a |
 | Archivos | `backend/src/functions/me/`, `backend/template.yaml` |
-| Estado | Completada (validación local) — 16 pruebas unitarias/integración con DynamoDB Local y grupo de Cognito inyectado; primer login, consentimiento idempotente y perfil verificados. La validación con Cognito real queda pendiente de despliegue. |
+| Estado | Completada (validación local) — 17 pruebas unitarias/integración con DynamoDB Local y grupo de Cognito inyectado; primer login, consentimiento idempotente y perfil verificados. En modo local (`AWS_SAM_LOCAL=true` + `ENVIRONMENT=local`) no se llama a Cognito y el bypass local asigna el grupo. La validación con Cognito real queda pendiente de despliegue. |
 
 **Descripción:** `GET /me` crea el usuario si no existe (busca por GSI `cognito_sub-index`), genera UUID, llama a `AdminAddUserToGroup("Collaborators")`. La respuesta incluye `estado_cuenta`. Nunca retorna `email`, `nombre`, `cognito_sub`. `POST /consent` idempotente por versión.
 
@@ -660,7 +660,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T3.3 |
 | Archivos | `backend/src/functions/reviews/`, `backend/src/lib/verification.ts` |
-| Estado | Completada (validación local) — 16 pruebas unitarias de concurrencia, transiciones de contadores, re-revisión, verificación 20/18, búsqueda por frase y desnormalización de `texto_es`. Las rutas HTTP están en `template.yaml`; la validación con DynamoDB/AWS real queda pendiente de despliegue. |
+| Estado | Completada (validación local) — 17 pruebas unitarias de concurrencia, transiciones de contadores, re-revisión, verificación 20/18, búsqueda por frase, desnormalización de `texto_es` y renovación de reserva por el mismo revisor. Las rutas HTTP están en `template.yaml`; la validación con DynamoDB/AWS real queda pendiente de despliegue. |
 
 **Descripción:** `GET /review/next` con `UpdateItem` condicional que incluye `estado_revision = "pendiente"` en la condición (evita reservar muestra ya revisada desde que fue leída del GSI). Reintentos hasta 3 veces. `POST /reviews/{id}/reserve` para re-revisión (sin restricción de `estado_revision` previo). `POST /reviews` con actualización de contadores según transición de estado, y actualización de contadores de verificación (`primeras_revisiones_completadas`, `primeras_aprobadas`) usando `orden_colaborador`, `ciclo_verificacion` y `contada_en_verificacion` para garantizar que cada respuesta se contabilice una sola vez en el ciclo correcto. `evaluarVerificacion` evalúa cuando `primeras_revisiones_completadas == 20`. `GET /reviews` con paginación, filtros, y `busqueda_frase` como FilterExpression sobre `texto_es` (campo desnormalizado en `Revisiones`, GSI `revisor_id-fecha-index` proyección ALL).
 
@@ -803,7 +803,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T2.1, T3.3, T1.6 |
 | Archivos | `backend/src/functions/export/` |
-| Estado | Completada (validación local) — 8 pruebas unitarias: creación/encolado, URL nueva por consulta, PII, solo aprobadas, cabecera CSV única, reanudación por checkpoint, idempotencia, aborto/estado `error`, exportación vacía, propagación de errores SQS y partes ≥ 5 MiB salvo la última. Correcciones tras revisión de JB: los errores SQS se propagan (reintento + DLQ), las partes acumulan hasta 5 MiB, `BatchSize: 1` y se quitaron acciones IAM inexistentes. Falta validación real con S3/SQS y 100k registros en AWS. |
+| Estado | Completada y validada localmente end-to-end — 8 pruebas unitarias: creación/encolado, URL nueva por consulta, PII, solo aprobadas, cabecera CSV única, reanudación por checkpoint, idempotencia, aborto/estado `error`, exportación vacía, propagación de errores SQS y partes ≥ 5 MiB salvo la última. Correcciones tras revisión de JB: los errores SQS se propagan (reintento + DLQ), las partes acumulan hasta 5 MiB, `BatchSize: 1` y se quitaron acciones IAM inexistentes. Flujo local completo verificado: `POST /admin/export` → `scripts/local/process-export.sh` → `GET /admin/export/{id}` con `estado: completado` → descarga del CSV presignado. Falta validación real con 100k registros y entrega efectiva a la DLQ en AWS. |
 
 **Descripción:** `POST /admin/export` crea job, escribe estado en S3 (`exports/jobs/{job_id}.json`), envía a SQS → retorna 202. `GET /admin/export/{job_id}` lee el estado del archivo S3 y, si el job está completado, **genera una nueva presigned GET URL en el momento de la consulta** (no almacena la URL en el job state; almacena solo el `s3_key`). El procesamiento es **reanudable**: procesa hasta 10.000 registros por invocación, guarda checkpoint (`last_evaluated_key`, `upload_id`, `parts`) en el job state, y si quedan registros encola un mensaje de continuación. Garantiza idempotencia por `job_id`. TTL de Lambda: 300 s. SQS `VisibilityTimeout`: 1800 s. El Event Source Mapping de SQS → ExportFunction se define en esta tarea (no en T1.6).
 

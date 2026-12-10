@@ -136,6 +136,12 @@ curl "http://127.0.0.1:3000/admin/export/$JOB" -H 'x-local-groups: Admins'
 
 Si la exportación deja un mensaje de continuación, ejecutar `scripts/local/process-export.sh` de nuevo.
 
+Las URLs presignadas (subida de audio, reproducción en auditoría y descarga de exportación) se firman con `S3_PUBLIC_ENDPOINT` (`http://127.0.0.1:4566`). La Lambda usa `S3_ENDPOINT` con el gateway de Docker para hablar con LocalStack, pero el navegador necesita `127.0.0.1`. Si la demo se hace desde otro dispositivo en la misma red (por ejemplo un celular), cambia `S3_PUBLIC_ENDPOINT` en `backend/env.local.json` a la IP LAN de tu Mac y reinicia `scripts/local/run-backend.sh`.
+
+`scripts/local/create-env.sh` no sobrescribe `backend/env.local.json`: si ya existe, solo agrega las claves nuevas que falten.
+
+> **Importante:** si ejecutas `sam build` mientras `scripts/local/run-backend.sh` está corriendo, los contenedores de SAM montan un directorio que ya cambió y las invocaciones fallan con `Cannot find module 'handler'`. Detén el backend, vuelve a construirlo y arráncalo de nuevo.
+
 ### Pruebas
 
 ```bash
