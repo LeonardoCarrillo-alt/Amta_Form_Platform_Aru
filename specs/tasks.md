@@ -713,9 +713,9 @@ La tarea incluye:
 | Prioridad | P1 |
 | Dependencias | T3.4, T4.1 |
 | Archivos | `frontend/src/features/admin/history/` |
-| Estado | Completada (validación local) — filtros combinados por revisor/decisión, línea de tiempo cronológica, aviso de rendimiento y exportación CSV de todas las páginas filtradas. Validación con backend real pendiente de despliegue. |
+| Estado | Completada (validación local) — filtros combinados por revisor/colaborador/decisión, resumen de aprobadas y rechazadas por colaborador, línea de tiempo cronológica, aviso de rendimiento y exportación CSV de todas las páginas filtradas. Validación con backend real pendiente de despliegue. |
 
-**Descripción:** Tabla paginada con filtros. Campo de búsqueda por texto de frase (con aviso de rendimiento). Panel de detalle con línea de tiempo. Resumen por revisor. Exportar CSV del historial filtrado.
+**Descripción:** Tabla paginada con filtros. Campo de búsqueda por texto de frase (con aviso de rendimiento). Filtro por colaborador (`speaker_uuid` anónimo) con resumen de aprobadas/rechazadas. Panel de detalle con línea de tiempo. Resumen por revisor. Exportar CSV del historial filtrado.
 
 **Criterios de aceptación:**
 - Filtrar por revisor y decisión retorna filas correctas.

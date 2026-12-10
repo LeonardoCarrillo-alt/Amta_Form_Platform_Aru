@@ -319,4 +319,34 @@ describe('T4.3 Historial', () => {
       expect.objectContaining({ revisor_id: 'rev-fernando', decision: 'rechazada' }),
     )
   })
+
+  it('filtra por colaborador y resume sus decisiones', async () => {
+    const rev = (id: string, speaker: string, decision: 'aprobada' | 'rechazada') => ({
+      revision_id: id,
+      respuesta_id: `resp-${id}`,
+      revisor_id: 'rev-lucia',
+      decision,
+      tipo_revision: 'manual' as const,
+      fecha: '2026-11-14T10:00:00Z',
+      texto_es: '¿Dónde está tu casa?',
+      speaker_uuid: speaker,
+    })
+    const listReviews = vi.fn().mockImplementation(async (q: { colaborador_id?: string }) =>
+      q.colaborador_id
+        ? {
+            items: [rev('1', 'spk-a', 'aprobada'), rev('2', 'spk-a', 'rechazada')],
+            next_token: null,
+          }
+        : { items: [rev('3', 'spk-b', 'aprobada')], next_token: null },
+    )
+    renderWith(<HistoryPage />, { listReviews })
+    await screen.findAllByText('¿Dónde está tu casa?')
+
+    fireEvent.change(screen.getByLabelText('Colaborador'), { target: { value: 'spk-a' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Filtrar' })))
+
+    expect(listReviews).toHaveBeenLastCalledWith(expect.objectContaining({ colaborador_id: 'spk-a' }))
+    expect(await screen.findByRole('region', { name: /Resumen por colaborador/ })).toBeTruthy()
+    expect(screen.getByText('2 muestras revisadas')).toBeTruthy()
+  })
 })

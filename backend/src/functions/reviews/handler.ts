@@ -45,6 +45,7 @@ const listQuerySchema = z.object({
   fecha_hasta: z.string().min(1).optional(),
   respuesta_id: z.string().min(1).optional(),
   busqueda_frase: z.string().min(1).optional(),
+  colaborador_id: z.string().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   next_token: z.string().min(1).optional(),
 });

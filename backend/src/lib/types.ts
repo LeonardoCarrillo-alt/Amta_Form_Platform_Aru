@@ -214,6 +214,8 @@ export interface RevisionItem {
   categoria?: string;
   /** Desnormalizado de Respuestas.texto_es para búsqueda por frase. */
   texto_es?: string;
+  /** Desnormalizado de Respuestas.speaker_uuid para filtrar por colaborador. */
+  speaker_uuid?: string;
 }
 
 // ---------------------------------------------------------------------------

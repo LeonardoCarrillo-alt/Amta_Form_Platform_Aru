@@ -107,6 +107,7 @@ export interface Revision {
   fecha: string
   categoria?: string
   texto_es?: string
+  speaker_uuid?: string
 }
 
 export interface ReviewsQuery {
@@ -118,6 +119,7 @@ export interface ReviewsQuery {
   fecha_hasta?: string
   respuesta_id?: string
   busqueda_frase?: string
+  colaborador_id?: string
   limit?: number
   next_token?: string
 }
