@@ -230,12 +230,19 @@ async function ensureTables() {
     );
   }
 
-  await ddb.send(
-    new UpdateTimeToLiveCommand({
-      TableName: 'Idempotency',
-      TimeToLiveSpecification: { AttributeName: 'expires_at', Enabled: true },
-    }),
-  );
+  try {
+    await ddb.send(
+      new UpdateTimeToLiveCommand({
+        TableName: 'Idempotency',
+        TimeToLiveSpecification: { AttributeName: 'expires_at', Enabled: true },
+      }),
+    );
+  } catch (error) {
+    const message = String(error?.message ?? '');
+    if (error?.name !== 'ValidationException' || !message.includes('TimeToLive is already enabled')) {
+      throw error;
+    }
+  }
 }
 
 const BANK = [
