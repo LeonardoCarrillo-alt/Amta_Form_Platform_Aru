@@ -52,6 +52,8 @@ Abrir `http://127.0.0.1:3000/hello` en el navegador. La respuesta esperada es un
 
 ## Entorno local completo · DynamoDB Local + LocalStack
 
+> **Guía paso a paso (Windows y macOS), con recorrido de la demo y solución de problemas:** [docs/guia-entorno-local.md](docs/guia-entorno-local.md).
+
 Esta modalidad permite ejecutar frontend + API + persistencia local sin desplegar recursos AWS.
 
 ### Requisitos
@@ -176,7 +178,7 @@ scripts/local/stop-services.sh
 - No hay emulación de Cognito ni login Google.
 - CloudWatch, AWS Budgets y la ejecución programada de EventBridge no se emulan.
 - `batch-cleanup` se puede invocar manualmente con `sam local invoke BatchCleanupFunction --event events/batch-cleanup.json --env-vars env.local.json`.
-- El frontend actual solo implementa las pantallas de lote/tarjeta/fin. Lexicon, reviews, métricas, usuarios y exportación se prueban por API/curl.
+- El frontend incluye el flujo del colaborador y el panel de administración (dashboard, auditoría, historial, banco de frases, colaboradores y exportación); en el login local se entra con los botones Colaborador / Revisor / Administrador.
 - La subida de audio es real contra LocalStack; el micrófono del navegador requiere permisos.
 - No se usan credenciales AWS reales: `run-backend.sh` fuerza credenciales ficticias para SAM Local.
 
