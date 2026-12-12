@@ -564,7 +564,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T0.1, T1.1a, T1.4, T1.8 |
 | Archivos | `frontend/src/main.tsx`, `frontend/src/routes/`, `frontend/src/features/auth/`, `frontend/src/services/api.ts`, `frontend/src/hooks/useAuth.ts` |
-| Estado | Implementada y probada localmente (modo simulado) — evidencia en `specs/audit.md` §11. Pendiente: login real con Google contra el stack desplegado y prueba en Chrome Android / Safari iOS. |
+| Estado | Implementada y probada localmente (modo simulado) — evidencia en `specs/audit.md` §11. Además, la demo local incluye login real con Google vía proxy, sin Cognito (`VITE_AUTH_MODE=local-google`), para mostrar el flujo completo. Pendiente: login real con Google contra el stack desplegado y prueba en Chrome Android / Safari iOS. |
 
 **Descripción:** Configurar `@aws-amplify/auth` v6. Implementar `LoginPage` (01), `ConsentPage` (02), `PrivacyPage` (06). Implementar `ProtectedRoute`. `api.ts` con token JWT y retry ante 5xx (3 intentos, backoff 1–2–4 s). `useAuth.ts`. Al volver del login, forzar renovación del token con `fetchAuthSession({ forceRefresh: true })` (API de `@aws-amplify/auth` v6 — **no** `Auth.currentAuthenticatedUser()`, que es API de Amplify v5) para incluir el grupo `Collaborators` recién asignado en los claims del JWT.
 

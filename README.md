@@ -117,7 +117,34 @@ curl http://127.0.0.1:3000/review/next -H 'x-local-groups: Reviewers'
 curl http://127.0.0.1:3000/me -H 'x-local-sub: local-user'
 ```
 
-No se usa Cognito real ni Google OAuth en local.
+Por defecto no se usa Cognito real. Opcionalmente se puede activar un login real con Google para la demo local (ver abajo).
+
+### Login real con Google (opcional, solo local)
+
+Para mostrar el login real de Google sin desplegar AWS, el proxy local implementa el flujo OAuth y guarda la sesión en una cookie HttpOnly. El backend sigue usando el bypass local (`x-local-sub`/`x-local-groups`), que el proxy inyecta a partir de la identidad de Google. **En producción el login lo hace Cognito**; este puente es exclusivo para demos locales.
+
+1. Crear un cliente OAuth en Google Cloud Console:
+   - Tipo: **Aplicación web**.
+   - Orígenes JavaScript autorizados: `http://127.0.0.1:8080` (y `http://localhost:8080` si usas ese host).
+   - URI de redirección autorizada: `http://127.0.0.1:8080/auth/google/callback` (y la variante con `localhost`).
+2. Guardar las credenciales (el secret se pide de forma oculta):
+   ```bash
+   ./scripts/local/configure-google-oauth.sh
+   ```
+   También se puede copiar la plantilla y editar el archivo a mano:
+   ```bash
+   cp scripts/local/google-oauth.example.json scripts/local/google-oauth.local.json
+   chmod 600 scripts/local/google-oauth.local.json
+   ```
+   En `admins`/`reviewers` pon los correos que deben entrar con esos roles; el resto entra como `Collaborators`. El archivo `.local.json` está en `.gitignore`.
+3. Activar el modo en `plataforma_Amta/frontend/.env.local`:
+   ```bash
+   VITE_AUTH_MODE=local-google
+   ```
+4. Reiniciar el proxy y Vite, y abrir `http://127.0.0.1:8080`.
+5. «Continuar con Google» abre la cuenta real de Google. El proxy valida el ID token, crea la sesión local y la app continúa con `/me`.
+
+Para volver a los botones de rol sin Google, quitar `VITE_AUTH_MODE` (o poner `local`) y reiniciar Vite.
 
 ### Exportación asíncrona local
 

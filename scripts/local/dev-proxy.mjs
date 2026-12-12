@@ -11,6 +11,9 @@
 
 import http from 'node:http';
 import net from 'node:net';
+import { createLocalGoogleAuth, loadGoogleOAuthConfig } from './local-google-auth.mjs';
+
+const googleAuth = createLocalGoogleAuth(loadGoogleOAuthConfig());
 
 const PORT = Number(process.env.LOCAL_PROXY_PORT || 8080);
 const FRONTEND_TARGET = new URL(process.env.FRONTEND_TARGET || 'http://127.0.0.1:5173');
@@ -26,10 +29,28 @@ function apiPath(pathname) {
 
 function proxyHttp(req, res) {
   const url = new URL(req.url, 'http://localhost');
+
+  // Login real con Google para la demo local; no aplica en producción.
+  if (url.pathname.startsWith('/auth/')) {
+    void googleAuth.handle(req, res, url);
+    return;
+  }
+
   const forwardedApiPath = apiPath(url.pathname);
   const target = forwardedApiPath !== null ? API_TARGET : FRONTEND_TARGET;
   const headers = { ...req.headers, host: target.host };
   const upstreamPath = forwardedApiPath !== null ? `${forwardedApiPath}${url.search}` : req.url;
+
+  if (forwardedApiPath !== null) {
+    const hasSession = googleAuth.injectHeaders(req, headers);
+    // En modo local-google se exige sesión. El modo local clásico envía sus
+    // propias cabeceras x-local-* y sigue funcionando sin Google.
+    if (googleAuth.enabled && googleAuth.requireSession && !hasSession && !req.headers['x-local-sub']) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'No autenticado.', code: 'no_autenticado' }));
+      return;
+    }
+  }
 
   // SAM Local decodifica el body como UTF-8: los archivos XLSX (binarios) se
   // corrompen antes de llegar a la Lambda. Se reenvían como base64 y la API
@@ -102,4 +123,7 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(`Aru local: http://127.0.0.1:${PORT}`);
   console.log(`  frontend -> ${FRONTEND_TARGET.origin}`);
   console.log(`  API      -> ${API_TARGET.origin}`);
+  console.log(
+    `  Google   -> ${googleAuth.enabled ? 'configurado' : 'no configurado (scripts/local/google-oauth.example.json)'}`,
+  );
 });

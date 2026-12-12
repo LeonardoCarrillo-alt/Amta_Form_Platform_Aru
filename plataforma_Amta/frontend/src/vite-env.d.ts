@@ -9,5 +9,5 @@ interface ImportMetaEnv {
   /** "true" muestra «Continuar con Google» (requiere el proveedor Google en Cognito). */
   readonly VITE_COGNITO_GOOGLE?: string
   readonly VITE_USE_MOCK_API?: string
-  readonly VITE_AUTH_MODE?: 'local' | 'cognito'
+  readonly VITE_AUTH_MODE?: 'local' | 'local-google' | 'cognito'
 }

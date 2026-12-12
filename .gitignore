@@ -32,3 +32,4 @@ Thumbs.db
 
 # Configuración local real (generada/copiada por el desarrollador)
 backend/env.local.json
+scripts/local/google-oauth.local.json
