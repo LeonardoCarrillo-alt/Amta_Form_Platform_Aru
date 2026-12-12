@@ -662,7 +662,12 @@ Resources:
                   - !GetAtt LotesTable.Arn
                   - !GetAtt UsuariosTable.Arn
               - Effect: Allow
-                Action: dynamodb:TransactWriteItems
+                # TransactWriteItems no es una acción IAM: cada Put/Update/
+                # ConditionCheck de la transacción se autoriza con su acción.
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:ConditionCheckItem
                 Resource:
                   - !GetAtt LotesTable.Arn
                   - !GetAtt UsuariosTable.Arn
@@ -709,7 +714,12 @@ Resources:
                   - !GetAtt LexicoBaseTable.Arn
                   - !GetAtt UsuariosTable.Arn
               - Effect: Allow
-                Action: dynamodb:TransactWriteItems
+                # TransactWriteItems no es una acción IAM: cada Put/Update/
+                # ConditionCheck de la transacción se autoriza con su acción.
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:ConditionCheckItem
                 Resource:
                   - !GetAtt IdempotencyTable.Arn
                   - !GetAtt RespuestasTable.Arn
@@ -881,6 +891,15 @@ Resources:
               - Effect: Allow
                 Action: sqs:SendMessage
                 Resource: !GetAtt ExportQueue.Arn
+              # Lectura de la cola por el EventSourceMapping (el rol es propio,
+              # SAM no añade SQSPollerPolicy).
+              - Effect: Allow
+                Action:
+                  - sqs:ReceiveMessage
+                  - sqs:DeleteMessage
+                  - sqs:GetQueueAttributes
+                  - sqs:ChangeMessageVisibility
+                Resource: !GetAtt ExportQueue.Arn
 
   UsersFunctionRole:
     Type: AWS::IAM::Role
@@ -937,7 +956,12 @@ Resources:
                   - !GetAtt LotesTable.Arn
                   - !GetAtt UsuariosTable.Arn
               - Effect: Allow
-                Action: dynamodb:TransactWriteItems
+                # TransactWriteItems no es una acción IAM: cada Put/Update/
+                # ConditionCheck de la transacción se autoriza con su acción.
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:ConditionCheckItem
                 Resource:
                   - !GetAtt AsignacionesTable.Arn
                   - !GetAtt LexicoBaseTable.Arn
@@ -1750,7 +1774,7 @@ Resources:
     Properties:
       Budget:
         BudgetName: !Sub "aru-${Environment}-monthly"
-        BudgetType: MONTHLY
+        BudgetType: COST
         TimeUnit: MONTHLY
         BudgetLimit:
           Amount: 20
