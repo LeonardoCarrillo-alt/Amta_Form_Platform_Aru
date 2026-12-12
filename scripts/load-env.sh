@@ -14,14 +14,14 @@
 
 set -euo pipefail
 
-readonly DEFAULT_REGION="us-east-1"
+readonly DEFAULT_REGION="us-east-2"
 
 usage() {
   cat >&2 <<'EOF'
 Uso: ./scripts/load-env.sh <stack-name> [region]
 
   stack-name  Nombre del stack SAM (por ejemplo, aru-dev).
-  region      Región AWS (por defecto: us-east-1).
+  region      Región AWS (por defecto: us-east-2).
 
 El resultado se imprime en stdout para que el llamador decida el archivo de
 destino. Este script no sobrescribe archivos locales.
@@ -75,9 +75,23 @@ user_pool_id="$(get_output UserPoolId)"
 user_pool_client_id="$(get_output UserPoolClientId)"
 hosted_ui_domain="$(get_output CognitoHostedUIDomain)"
 
+# Google solo está activo si el stack se desplegó con un GoogleClientId real.
+google_client_id="$(
+  aws cloudformation describe-stacks \
+    --stack-name "$stack_name" \
+    --region "$region" \
+    --query "Stacks[0].Parameters[?ParameterKey=='GoogleClientId'].ParameterValue | [0]" \
+    --output text 2>/dev/null || true
+)"
+google_enabled=false
+if [[ -n "$google_client_id" && "$google_client_id" != "None" && "$google_client_id" != "replace-with-google-client-id" ]]; then
+  google_enabled=true
+fi
+
 cat <<EOF
 VITE_API_BASE_URL=${api_base_url}
 VITE_COGNITO_USER_POOL_ID=${user_pool_id}
 VITE_COGNITO_USER_POOL_CLIENT_ID=${user_pool_client_id}
 VITE_COGNITO_HOSTED_UI_DOMAIN=${hosted_ui_domain}
+VITE_COGNITO_GOOGLE=${google_enabled}
 EOF

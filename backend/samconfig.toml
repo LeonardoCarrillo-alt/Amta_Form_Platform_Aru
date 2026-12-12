@@ -12,7 +12,7 @@ lint = true
 # Entorno de desarrollo (primer despliegue). Usar con `sam deploy`.
 [default.deploy.parameters]
 stack_name = "aru-dev"
-region = "us-east-1"
+region = "us-east-2"
 confirm_changeset = true
 resolve_s3 = true
 s3_prefix = "aru"
@@ -23,12 +23,12 @@ parameter_overrides = "Environment=dev BatchExpiryHours=72 AudioPresignedTtl=900
 # Usar con `sam deploy --config-env prod`.
 [prod.deploy.parameters]
 stack_name = "aru-prod"
-region = "us-east-1"
+region = "us-east-2"
 confirm_changeset = true
 resolve_s3 = true
 s3_prefix = "aru"
 capabilities = "CAPABILITY_IAM"
-parameter_overrides = "Environment=prod BatchExpiryHours=72 AudioPresignedTtl=900 FrontendOrigin=https://<amplify-domain>"
+parameter_overrides = "Environment=prod BatchExpiryHours=72 AudioPresignedTtl=900 FrontendOrigin=https://<proyecto>.pages.dev"
 
 [default.package.parameters]
 resolve_s3 = true

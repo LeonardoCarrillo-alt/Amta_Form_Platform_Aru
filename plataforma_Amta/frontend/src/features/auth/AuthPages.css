@@ -438,3 +438,14 @@
   flex: 1 1 120px;
   min-height: var(--aru-tactil, 48px);
 }
+
+.aru-login__actions {
+  display: grid;
+  gap: 10px;
+}
+.aru-login__hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--aru-texto-secundario);
+  text-align: center;
+}

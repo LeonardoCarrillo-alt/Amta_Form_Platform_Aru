@@ -87,6 +87,14 @@ Globals:
         S3_PUBLIC_ENDPOINT: !Ref LocalPublicEndpoint
         SQS_ENDPOINT: !Ref LocalStackEndpoint
 
+Conditions:
+  # Google solo se activa cuando se despliega con un Client ID real
+  # (GoogleClientId=...). Mientras tanto el login usa correo y contraseña.
+  HasGoogle: !Not
+    - !Equals
+      - !Ref GoogleClientId
+      - "replace-with-google-client-id"
+
 Resources:
   # ---------------------------------------------------------------------------
   # T1.1a — Cognito: User Pool, Hosted UI, Google IdP (placeholder) y grupos
@@ -98,6 +106,25 @@ Resources:
       UserPoolName: !Sub "aru-${Environment}"
       AdminCreateUserConfig:
         AllowAdminCreateUserOnly: false
+      # Registro con correo y contraseña en el Hosted UI de Cognito
+      # (además de Google cuando HasGoogle). El correo es el usuario.
+      UsernameAttributes:
+        - email
+      UsernameConfiguration:
+        CaseSensitive: false
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireUppercase: false
+          RequireSymbols: false
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
 
   AruUserPoolDomain:
     Type: AWS::Cognito::UserPoolDomain
@@ -107,6 +134,7 @@ Resources:
 
   AruGoogleIdP:
     Type: AWS::Cognito::UserPoolIdentityProvider
+    Condition: HasGoogle
     Properties:
       ProviderName: Google
       ProviderType: Google
@@ -115,10 +143,11 @@ Resources:
         client_id: !Ref GoogleClientId
         client_secret: "replace-with-google-client-secret"
         authorize_scopes: "openid email profile"
+      AttributeMapping:
+        email: email
 
   AruUserPoolClient:
     Type: AWS::Cognito::UserPoolClient
-    DependsOn: AruGoogleIdP
     Properties:
       UserPoolId: !Ref AruUserPool
       GenerateSecret: false
@@ -133,8 +162,13 @@ Resources:
         - !Ref FrontendOrigin
       LogoutURLs:
         - !Ref FrontendOrigin
-      SupportedIdentityProviders:
-        - Google
+      # COGNITO = correo y contraseña. Google se añade con HasGoogle
+      # (el !Ref crea la dependencia con el proveedor solo si existe).
+      SupportedIdentityProviders: !If
+        - HasGoogle
+        - - COGNITO
+          - !Ref AruGoogleIdP
+        - - COGNITO
 
   AdminsGroup:
     Type: AWS::Cognito::UserPoolGroup

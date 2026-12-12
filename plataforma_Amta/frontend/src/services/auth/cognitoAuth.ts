@@ -58,6 +58,11 @@ function waitForOAuthCallback(): Promise<void> {
   })
 }
 
+/** Google se muestra solo si el despliegue lo habilitó (VITE_COGNITO_GOOGLE=true). */
+export function googleSignInEnabled(): boolean {
+  return import.meta.env.VITE_COGNITO_GOOGLE === 'true'
+}
+
 export function createCognitoAuth(config: CognitoConfig): AuthService {
   const domain = config.domain.replace(/^https?:\/\//, '').replace(/\/$/, '')
   Amplify.configure({
@@ -72,7 +77,7 @@ export function createCognitoAuth(config: CognitoConfig): AuthService {
             redirectSignIn: [config.redirectUrl],
             redirectSignOut: [config.redirectUrl],
             responseType: 'code',
-            providers: ['Google'],
+            providers: googleSignInEnabled() ? ['Google'] : [],
           },
         },
       },
@@ -98,9 +103,11 @@ export function createCognitoAuth(config: CognitoConfig): AuthService {
         return signedOutSession
       }
     },
-    async signIn() {
+    async signIn(_asGroups, options = {}) {
       try {
-        await signInWithRedirect({ provider: 'Google' })
+        // Sin proveedor: Hosted UI de Cognito (registro/ingreso con correo y,
+        // si está habilitado, el botón de Google). Con Google: directo.
+        await signInWithRedirect(options.provider ? { provider: options.provider } : undefined)
       } catch (error) {
         // Ya había una sesión activa: basta con volver al inicio.
         if ((error as { name?: string }).name === 'UserAlreadyAuthenticatedException') {
