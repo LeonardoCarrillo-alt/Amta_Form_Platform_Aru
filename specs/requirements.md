@@ -3,7 +3,7 @@
 **Versión:** 1.4  
 **Versiones anteriores:** v1.3  
 **Fuente:** PRD Aru v1.4 (`PRD.md`)  
-**Región AWS:** us-east-2 (Norte de Virginia)
+**Región AWS:** `us-east-2` (Ohio). La política SCP de la organización bloquea el uso de `us-east-1` en la cuenta de prueba `Paper A Dev`.
 **Presupuesto:** USD 20 en créditos AWS  
 **Cambios respecto a v1.3:** corregido runtime a Node.js 26.x (Active LTS); recuperada búsqueda por frase en F8; recuperado F15 completo; corregida separación P0/P1 en F9; aclarada ventana de 24 h en F11; corregido TTL de exportaciones en NF5; actualizada lista IAM en PV2.
 
@@ -265,7 +265,7 @@ Los requisitos P2 no forman parte del MVP ni de las cuatro entregas comprometida
 | NF6 | Costos | Alerta en AWS Budgets a USD 15 (temprana) y USD 19 (crítica). DynamoDB en modo bajo demanda. Todos los recursos en us-east-2. AWS Budgets alerta pero no bloquea automáticamente el consumo. | Alertas visibles en la consola AWS con umbral correcto. |
 | NF7 | Idioma y codificación | Interfaz en español. Textos en UTF-8 NFC para preservar ä, ï, ü y apóstrofos glotalizados. | Test de inserción de caracteres especiales en la tarjeta. |
 | NF8 | Accesibilidad | Contraste nivel AA. Etiquetas ARIA en todos los controles de audio. | Reporte de axe sin errores críticos. |
-| NF9 | Infraestructura | Toda la infraestructura del backend definida con AWS SAM en un stack único. El frontend se despliega por separado en Amplify Hosting. Los outputs SAM se cargan como variables de entorno en Amplify mediante `scripts/load-env.sh`. | `sam validate --lint` retorna 0 errores. `sam deploy` exitoso en us-east-2. |
+| NF9 | Infraestructura | Toda la infraestructura del backend está definida mediante AWS SAM en un único stack. El frontend se despliega por separado en Cloudflare Pages. Los outputs de SAM se utilizan para configurar las variables de entorno `VITE_*` del proyecto en Cloudflare Pages mediante `scripts/load-env.sh`. | `sam validate --lint` sin errores y despliegue exitoso de `aru-dev` en AWS, región `us-east-2`. |
 
 ---
 
@@ -331,7 +331,7 @@ Los requisitos P2 no forman parte del MVP ni de las cuatro entregas comprometida
 | DP-9 | Licencia CC-BY 4.0 o CC0 | Amta | CC-BY 4.0 propuesta | Exportación + pantalla 06 |
 | DP-10 | Nombre definitivo «Aru» | Amta + hablante aymara | Provisional | Pantalla 01, dominio Cognito |
 | DP-11 | Fecha Entrega 4 | Equipo + docente | 7 enero 2027 | Planificación |
-| DP-12 | Amplify Hosting vs S3+CloudFront | SC | Amplify (preferido) | T1.1a |
+| DP-12 | Alojamiento del frontend | Equipo + Amta AI | **RESUELTO:** Cloudflare Pages (antes: Amplify preferido) | T1.1a, T7.3 |
 | DP-13 | Tailwind CSS vs CSS modules | JB | Tailwind (preferido) | T0.1 |
 
 ---

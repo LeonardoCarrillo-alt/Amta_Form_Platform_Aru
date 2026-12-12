@@ -331,11 +331,11 @@ Requiere Amazon SES u otro servicio de correo. Fuera del presupuesto de USD 20 e
 
 ## 13. Arquitectura general
 
-Aru sigue una arquitectura serverless en AWS, desplegada en la cuenta «Paper A Dev» en la región **us-east-2 (Norte de Virginia)**. La escala es automática, no hay servidores que administrar y el costo sigue el uso real.
+Aru sigue una arquitectura serverless en AWS, desplegada en la cuenta «Paper A Dev» (Amta AI) en la región **us-east-2 (Ohio)**: la organización de la cuenta bloquea `us-east-1` con una política (SCP). La escala es automática, no hay servidores que administrar y el costo sigue el uso real.
 
 | Componente | Servicio AWS | Responsabilidad |
 |------------|-------------|-----------------|
-| Frontend | AWS Amplify Hosting (DP-12) | Aloja la SPA React con HTTPS. Configurado separadamente del stack SAM. |
+| Frontend | Cloudflare Pages (DP-12) | Aloja la SPA React con HTTPS, en la cuenta de Cloudflare de Amta AI. Configurado separadamente del stack SAM. |
 | Autenticación | Amazon Cognito + Google OAuth | Login, grupos `Admins`, `Reviewers`, `Collaborators`. Hosted UI. |
 | API | Amazon API Gateway (HTTP API) + autorizador JWT | Expone las rutas REST y valida el token en cada solicitud. |
 | Lógica | AWS Lambda (Node.js 26.x + TypeScript) | 10 funciones: me, batches, responses, upload-url, lexicon, reviews, metrics, export, users, batch-cleanup. |
@@ -377,7 +377,7 @@ Ver `specs/design.md` para definición completa de campos, índices y patrones d
 | Archivos | Amazon S3 + presigned POST | Más de 100.000 audios sin pasar por el servidor. Bucket privado con cifrado y límite de tamaño. |
 | Autenticación | Amazon Cognito + Google OAuth | Los colaboradores ya tienen cuenta de Google. Los grupos resuelven los roles sin contraseñas propias. |
 | Exportación | Amazon SQS | Procesamiento asíncrono para datasets grandes sin agotar el timeout de Lambda. |
-| Hosting | AWS Amplify Hosting (DP-12) | HTTPS nativo, integración con rama `main` del repositorio. |
+| Hosting | Cloudflare Pages (DP-12) | HTTPS nativo, compila desde el repositorio de GitHub en cada push a la rama configurada. La librería `aws-amplify` del frontend se usa solo para el login con Cognito, no para el alojamiento. |
 
 ---
 
@@ -391,7 +391,7 @@ Ver `specs/design.md` para definición completa de campos, índices y patrones d
 - **Costos:** alertas en AWS Budgets a USD 15 (temprana) y USD 19 (crítica). DynamoDB en modo bajo demanda. Todos los recursos en us-east-2.
 - **Idioma y codificación:** interfaz en español. Textos en UTF-8 NFC para preservar ä, ï, ü y apóstrofos.
 - **Accesibilidad:** contraste nivel AA. Etiquetas ARIA en todos los controles de audio.
-- **Infraestructura:** toda la infraestructura del backend definida con AWS SAM. El frontend se despliega por separado en Amplify Hosting.
+- **Infraestructura:** toda la infraestructura del backend definida con AWS SAM. El frontend se despliega por separado en Cloudflare Pages (guía: `docs/despliegue.md`).
 
 ---
 
@@ -470,7 +470,7 @@ Ver `specs/design.md` para definición completa de campos, índices y patrones d
 | DP-9 | Licencia de publicación del corpus | Amta + equipo legal | CC-BY 4.0 o CC0. |
 | DP-10 | Nombre definitivo de la app | Amta + hablante aymara | «Aru» es provisional. |
 | DP-11 | Fecha de la Entrega 4 | Equipo + docente | Jueves 7 de enero de 2027. |
-| DP-12 | Alojamiento del frontend | SC | Amplify Hosting (preferido). SC confirma formalmente. |
+| DP-12 | Alojamiento del frontend | Equipo + Amta AI | **RESUELTO (11-dic-2026):** Cloudflare Pages, en la cuenta de la empresa. Reemplaza a Amplify Hosting, que era la opción preferida inicial. |
 | DP-13 | Framework CSS | JB | Tailwind CSS (preferido). JB confirma formalmente. |
 
 ---

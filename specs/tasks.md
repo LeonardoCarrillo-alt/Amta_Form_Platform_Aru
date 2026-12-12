@@ -2,7 +2,18 @@
 
 **Versión:** 1.4  
 **Basado en:** `PRD.md` v1.4 · `specs/requirements.md` v1.4 · `specs/design.md` v1.4  
-**Estado:** T0.1–T0.5, T1.1a, T1.1b, T1.2, T1.4, T1.6, T1.7, T1.8, T2.1–T2.5, T3.1–T3.7, T4.1, T4.2, T4.3, T5.1, T5.2, T6.1, T6.2, T6.3 y T6.4 implementadas y validadas localmente. **`aru-dev` desplegado en AWS** en la cuenta de prueba `095641213920`, región `us-east-2` (Ohio): 7 tablas, bucket S3, Cognito/Google IdP, API, SQS, EventBridge, alarmas y Budgets creados; administrador creado con invitación. T1.3 queda parcial a falta de presigned POST autenticado. T7.1 completada; T7.2 implementada localmente (pendiente GitHub Actions/branch protection); T7.3 parcial (falta Cloudflare Pages, redirect Google, login real y smoke test móvil); T7.4 pendiente de la evidencia final. Evidencia y detalle en `specs/audit.md` §11, §12 y §13.
+**Estado:** T0.1–T0.5, T1.1a, T1.1b, T1.2, T1.4, T1.6, T1.7, T1.8, T2.1–T2.5, T3.1–T3.7, T4.1, T4.2, T4.3, T5.1, T5.2, T6.1, T6.2, T6.3 y T6.4 implementadas y validadas localmente. El flujo E2E de colaborador, revisor, administrador y exportación fue probado mediante SAM Local, DynamoDB Local y LocalStack (ver «Demo local E2E» en `specs/audit.md`, sección 11).
+
+El stack `aru-dev` también fue desplegado en una cuenta AWS de prueba, en la región `us-east-2` (Ohio). Se verificaron los recursos principales: 7 tablas DynamoDB, bucket S3, Cognito, Google IdP, API Gateway, SQS, EventBridge, alarmas CloudWatch y AWS Budgets. Se creó un administrador de prueba mediante invitación de Cognito.
+
+T1.3 y las funcionalidades pendientes de integración requieren completar las validaciones end-to-end correspondientes. T7.1 está completada. T7.2 está implementada, pendiente de la primera ejecución de GitHub Actions y de activar la protección de la rama `main`. T7.3 está parcialmente completada: faltan la publicación del frontend en Cloudflare Pages, la configuración final del redirect URI de Google, la prueba real de inicio de sesión y el smoke test desde un dispositivo móvil. T7.4 queda pendiente de incorporar la evidencia final de estas pruebas.
+
+Los bloqueos relacionados con los permisos IAM de `UploadUrlFunction` y las notificaciones de AWS Budgets fueron resueltos mediante decisiones del responsable del proyecto.
+
+**Región de despliegue:** `us-east-2` (Ohio), debido a que la SCP de la organización bloquea `us-east-1`.  
+**Hosting del frontend:** Cloudflare Pages (DP-12).
+
+Evidencia y detalle de las pruebas en `specs/audit.md`, secciones 11, 12 y 13.
 
 **Equipo:**
 - **SC** — Sebastián Chacón: infraestructura AWS, SAM, Cognito, IAM, S3, CI/CD, monitoreo, costos, despliegue.
