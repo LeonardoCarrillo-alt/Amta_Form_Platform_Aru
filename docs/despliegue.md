@@ -22,7 +22,7 @@ Para levantarlo en tu computadora sin desplegar nada, usa [guia-entorno-local.md
 
 | Pieza | Dónde vive | Quién la publica |
 |---|---|---|
-| Backend: Lambdas, DynamoDB, S3, SQS, Cognito | Cuenta AWS del proyecto, región `us-east-1`, stack `aru-dev` | El equipo, con `sam deploy` (paso 2) |
+| Backend: Lambdas, DynamoDB, S3, SQS, Cognito | Cuenta AWS «Paper A Dev» (`403351349608`), región **`us-east-2` (Ohio)**, stack `aru-dev` | El equipo, con `sam deploy` (paso 2) |
 | Frontend (`plataforma_Amta/frontend`) | Cloudflare Pages, cuenta de la empresa | La persona de la empresa (paso 3) |
 | Usuarios y roles | Cognito, dentro del backend | Se registran solos; un administrador asigna roles (paso 5) |
 
@@ -48,16 +48,36 @@ Revisor y administrador **no se eligen al registrarse**: los asigna alguien del 
 ## 1. Requisitos (quien despliega el backend)
 
 - Las mismas herramientas de la [guía local](guia-entorno-local.md#1-programas-necesarios): **Node 26**, **AWS SAM CLI**, **AWS CLI v2**, **Docker** y, en Windows, Git Bash con [sus 3 ajustes](guia-entorno-local.md#2-ajustes-únicos-para-windows).
-- **Credenciales de la cuenta AWS del proyecto**: un usuario IAM con permisos para CloudFormation, Lambda, API Gateway, DynamoDB, S3, SQS, Cognito, IAM (crear roles), CloudWatch Logs, EventBridge y SSM. Configúralas una vez:
+- **Acceso a la cuenta AWS del proyecto** («Paper A Dev», `403351349608`), con permisos para CloudFormation, Lambda, API Gateway, DynamoDB, S3, SQS, Cognito, IAM (crear roles), CloudWatch Logs, EventBridge y SSM.
 
-  ```bash
-  aws configure
-  # AWS Access Key ID / Secret Access Key: las de tu usuario IAM (no las compartas ni las subas al repo)
-  # Default region name: us-east-1
-  # Default output format: json
+> **Región: `us-east-2` (Ohio).** La organización de la cuenta bloquea `us-east-1` y otras regiones con una política (SCP): ahí cualquier comando responde *AccessDenied … explicit deny in a service control policy*. En `us-east-2` están permitidos todos los servicios de Aru. `samconfig.toml` y los scripts ya usan esa región.
 
-  aws sts get-caller-identity   # debe mostrar la cuenta del proyecto
-  ```
+### Conectar tu terminal a la cuenta
+
+Los comandos se escriben en **Git Bash** (la terminal de VS Code), **no** en la consola web de AWS.
+
+**Opción A: con tu inicio de sesión de la consola (recomendada si entras a AWS con usuario y contraseña).** Requiere AWS CLI 2.32 o superior (`aws --version`):
+
+```bash
+aws login --region us-east-2
+```
+
+Se abre el navegador, eliges tu sesión activa de la consola (o inicias sesión) y vuelves a la terminal. La CLI renueva las credenciales temporales sola mientras la sesión siga vigente; si un comando dice que la sesión expiró, repite `aws login`. Si tu acceso es por un portal de *IAM Identity Center*, usa `aws configure sso` en lugar de `aws login`.
+
+**Opción B: con claves de acceso**, si el docente te dio un *Access Key ID* y un *Secret Access Key*:
+
+```bash
+aws configure
+# AWS Access Key ID / Secret Access Key: las tuyas (no las compartas ni las subas al repo)
+# Default region name: us-east-2
+# Default output format: json
+```
+
+**Comprueba** que estás en la cuenta correcta:
+
+```bash
+aws sts get-caller-identity   # "Account" debe ser 403351349608
+```
 
 ---
 
@@ -73,7 +93,7 @@ sam build
 sam deploy
 ```
 
-- `sam deploy` usa `backend/samconfig.toml`: stack **`aru-dev`** en **`us-east-1`**.
+- `sam deploy` usa `backend/samconfig.toml`: stack **`aru-dev`** en **`us-east-2`**.
 - Muestra la lista de recursos que va a crear y pregunta `Deploy this changeset? [y/N]`. Responde **`y`**.
 - La primera vez tarda entre 5 y 10 minutos.
 - En este primer despliegue `FrontendOrigin` todavía es `http://localhost:5173`; se cambia en el paso 4.
@@ -88,10 +108,10 @@ scripts/load-env.sh aru-dev
 Sale algo así (los valores son de ejemplo):
 
 ```
-VITE_API_BASE_URL=https://abc123.execute-api.us-east-1.amazonaws.com
-VITE_COGNITO_USER_POOL_ID=us-east-1_AbCdEf123
+VITE_API_BASE_URL=https://abc123.execute-api.us-east-2.amazonaws.com
+VITE_COGNITO_USER_POOL_ID=us-east-2_AbCdEf123
 VITE_COGNITO_USER_POOL_CLIENT_ID=1a2b3c4d5e6f7g8h9i0j
-VITE_COGNITO_HOSTED_UI_DOMAIN=aru-dev-123456789012.auth.us-east-1.amazoncognito.com
+VITE_COGNITO_HOSTED_UI_DOMAIN=aru-dev-123456789012.auth.us-east-2.amazoncognito.com
 VITE_COGNITO_GOOGLE=false
 ```
 
@@ -220,7 +240,10 @@ Sin esto, el login funciona con correo y contraseña. Para agregar Google:
 2. Guarda el **client secret** en AWS sin subirlo al repo:
 
    ```bash
-   aws ssm put-parameter --name /aru/google/client_secret --type SecureString --value '<client-secret>' --region us-east-1
+   read -rsp "Google Client Secret: " GOOGLE_CLIENT_SECRET; echo
+   aws ssm put-parameter --name /aru/google/client_secret --type SecureString \
+     --value "$GOOGLE_CLIENT_SECRET" --region us-east-2 --overwrite
+   unset GOOGLE_CLIENT_SECRET
    ```
 
 3. Agrega el **client ID** al despliegue: en `samconfig.toml`, añade `GoogleClientId=<client-id>.apps.googleusercontent.com` a `parameter_overrides` y ejecuta `sam build && sam deploy`.
@@ -248,7 +271,9 @@ Si una persona usa Google y también se registró con correo, son dos cuentas en
 | Cloudflare: el build falla | Carpeta raíz o comando mal configurados | Root `plataforma_Amta/frontend`, comando `npm run build`, salida `dist`, `NODE_VERSION=22` |
 | Cloudflare: la página dice que el inicio de sesión no está configurado | Faltan variables `VITE_COGNITO_*` | Agrégalas y **Retry deployment** |
 | La página de Cognito está en inglés | El Hosted UI clásico no se traduce | Esperado; opcionalmente activar *Managed login* en Cognito y personalizarlo |
-| `sam deploy` falla por permisos | El usuario IAM no tiene permisos suficientes | Ver los permisos del paso 1 |
+| `sam deploy` falla con *explicit deny in a service control policy* | Estás desplegando en una región bloqueada | Usa `us-east-2` (ya está en `samconfig.toml`; no pases `--region us-east-1`) |
+| `sam deploy` falla con *not authorized to perform* (sin SCP) | A tu usuario le falta un permiso | El error dice qué acción falta; pídesela al docente o administrador de la cuenta |
+| `Unable to locate credentials` o `ExpiredToken` | La terminal no tiene sesión de AWS o expiró | Repite `aws login --region us-east-2` (o `aws configure`) |
 
 ---
 
@@ -256,4 +281,4 @@ Si una persona usa Google y también se registró con correo, son dos cuentas en
 
 - Con poco uso, Lambda, API Gateway, DynamoDB (on-demand), SQS y Cognito quedan dentro de la capa gratuita o cuestan centavos. S3 cobra por almacenamiento de audios.
 - Cloudflare Pages es gratuito para este uso.
-- Para borrar todo el backend: `sam delete --stack-name aru-dev --region us-east-1`. Ojo: borra usuarios y datos. Si el bucket de audios tiene archivos, hay que vaciarlo antes.
+- Para borrar todo el backend: `sam delete --stack-name aru-dev --region us-east-2`. Ojo: borra usuarios y datos. Si el bucket de audios tiene archivos, hay que vaciarlo antes.

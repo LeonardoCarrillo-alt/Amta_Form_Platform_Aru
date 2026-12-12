@@ -214,9 +214,9 @@ El frontend usa variables `VITE_*`. El archivo `.env.local` no se commitea.
 
 Mientras no haya backend desplegado, el frontend usa la API simulada si falta `VITE_API_BASE_URL` o si `VITE_USE_MOCK_API=true`.
 
-## Despliegue en AWS · us-east-1
+## Despliegue en AWS · us-east-2
 
-La región definitiva del proyecto es **us-east-1 (Norte de Virginia)**. Los perfiles `aru-dev` y `aru-prod` de `backend/samconfig.toml` ya apuntan a esa región.
+La región de despliegue es **us-east-2 (Ohio)**: la organización de la cuenta «Paper A Dev» (403351349608) bloquea us-east-1 y las demás regiones con una SCP; en us-east-2 están permitidos todos los servicios que usa Aru (verificado el 11-dic-2026). Guía paso a paso: [docs/despliegue.md](docs/despliegue.md). Los perfiles `aru-dev` y `aru-prod` de `backend/samconfig.toml` ya apuntan a esa región.
 
 ### 1. Guardar el Client Secret de Google en SSM
 
@@ -228,7 +228,7 @@ aws ssm put-parameter \
   --name /aru/google/client_secret \
   --type SecureString \
   --value "$GOOGLE_CLIENT_SECRET" \
-  --region us-east-1 \
+  --region us-east-2 \
   --overwrite
 unset GOOGLE_CLIENT_SECRET
 ```
@@ -241,9 +241,9 @@ El `GoogleClientId` real no está en el repositorio y debe pasarse en el desplie
 
 ```bash
 cd backend
-sam validate --lint --region us-east-1
-sam build --region us-east-1
-sam deploy --config-env default --region us-east-1 \
+sam validate --lint --region us-east-2
+sam build --region us-east-2
+sam deploy --config-env default --region us-east-2 \
   --parameter-overrides \
     Environment=dev \
     BatchExpiryHours=72 \
@@ -257,8 +257,8 @@ sam deploy --config-env default --region us-east-1 \
 ### 3. Configurar Google OAuth y el frontend
 
 ```bash
-./scripts/configure-google-idp.sh aru-dev us-east-1
-./scripts/load-env.sh aru-dev us-east-1 > plataforma_Amta/frontend/.env.local
+./scripts/configure-google-idp.sh aru-dev us-east-2
+./scripts/load-env.sh aru-dev us-east-2 > plataforma_Amta/frontend/.env.local
 ```
 
 - **Desarrollo:** callback y logout usan `http://localhost:5173` mediante `FrontendOrigin`.

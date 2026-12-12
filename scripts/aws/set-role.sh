@@ -11,7 +11,7 @@
 #
 # Opciones de entorno:
 #   ARU_STACK   Stack SAM (por defecto: aru-dev)
-#   AWS_REGION  Región (por defecto: us-east-1)
+#   AWS_REGION  Región (por defecto: us-east-2)
 #
 # Requiere AWS CLI v2 con credenciales de la cuenta del proyecto y permisos
 # para CloudFormation (lectura) y Cognito (list-users, admin-*-group).
@@ -20,7 +20,7 @@
 set -euo pipefail
 
 STACK="${ARU_STACK:-aru-dev}"
-REGION="${AWS_REGION:-us-east-1}"
+REGION="${AWS_REGION:-us-east-2}"
 
 usage() {
   cat >&2 <<'EOF'

@@ -14,14 +14,14 @@
 
 set -euo pipefail
 
-readonly DEFAULT_REGION="us-east-1"
+readonly DEFAULT_REGION="us-east-2"
 
 usage() {
   cat >&2 <<'EOF'
 Uso: ./scripts/load-env.sh <stack-name> [region]
 
   stack-name  Nombre del stack SAM (por ejemplo, aru-dev).
-  region      Región AWS (por defecto: us-east-1).
+  region      Región AWS (por defecto: us-east-2).
 
 El resultado se imprime en stdout para que el llamador decida el archivo de
 destino. Este script no sobrescribe archivos locales.
