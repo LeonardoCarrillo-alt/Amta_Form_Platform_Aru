@@ -3,9 +3,9 @@
 **Versión:** 1.4  
 **Versiones anteriores:** v1.3  
 **Fuente:** PRD Aru v1.4 (`PRD.md`) · `specs/requirements.md` v1.4  
-**Región:** us-east-1 (Norte de Virginia)
+**Región:** us-east-2 (Norte de Virginia)
 **Cuenta AWS:** Paper A Dev  
-**Runtime:** Node.js 26.x (`nodejs26.x`) — Active LTS desde octubre de 2026. Lanzado en mayo de 2026. Disponible en AWS Lambda. *(DP-1: SC valida disponibilidad en us-east-1 y compatibilidad de herramientas de build.)*
+**Runtime:** Node.js 26.x (`nodejs26.x`) — Active LTS desde octubre de 2026. Lanzado en mayo de 2026. Disponible en AWS Lambda. *(DP-1: SC valida disponibilidad en us-east-2 y compatibilidad de herramientas de build.)*
 **Cambios respecto a v1.3:** corregido runtime propuesto a `nodejs26.x` (Active LTS); batch-cleanup usa tres Queries separadas por estado (no `IN` en PK); SQS `VisibilityTimeout` = 1800 s; corregida idempotencia de respuestas a `TransactWriteItems` atómica; corregida búsqueda por frase (campo `texto_es` desnormalizado en `Revisiones`); corregida consulta de métricas de colaboradores activos (tres Queries por estado); exportación reanudable con checkpoints; `GET /admin/export/{job_id}` genera presigned URL al momento de la consulta; corregido flujo de primer login con API Amplify v6; DP-8 marcado como deshabilitado por defecto; corregida atomicidad del cleanup (TransactWriteItems por par asignación-reserva); aclarado que `active_batch_id` se limpia al terminar la compensación, no antes.
 
 ---
@@ -80,7 +80,7 @@ Amazon SQS
 
 **Recursos SAM requeridos:**
 - `AruUserPool` — User Pool con Google como IdP externo, contraseña no requerida.
-- `AruUserPoolDomain` — dominio del Hosted UI (ej. `aru-prod.auth.us-east-1.amazoncognito.com`).
+- `AruUserPoolDomain` — dominio del Hosted UI (ej. `aru-prod.auth.us-east-2.amazoncognito.com`).
 - `AruGoogleIdP` — `AWS::Cognito::UserPoolIdentityProvider` con `ProviderType: Google`.
 - `AruUserPoolClient` — sin `client_secret` (SPA pública), `AllowedOAuthFlows: code`, `CallbackURLs`, `LogoutURLs`, scopes `openid email profile`.
 - `AdminsGroup`, `ReviewersGroup`, `CollaboratorsGroup` — `AWS::Cognito::UserPoolGroup`.
@@ -1140,7 +1140,7 @@ sam build          # o sam build --use-container
 sam deploy         # usa samconfig.toml, pide confirmación del changeset
 
 # Post-deploy (entorno dev)
-./scripts/configure-google-idp.sh aru-dev us-east-1
+./scripts/configure-google-idp.sh aru-dev us-east-2
 ./scripts/load-env.sh aru-dev > plataforma_Amta/frontend/.env.local
 ```
 
@@ -1149,7 +1149,7 @@ sam deploy         # usa samconfig.toml, pide confirmación del changeset
 # Entorno de desarrollo (primer despliegue)
 [default.deploy.parameters]
 stack_name         = "aru-dev"
-region             = "us-east-1"
+region             = "us-east-2"
 confirm_changeset  = true
 resolve_s3         = true
 s3_prefix          = "aru"
@@ -1159,7 +1159,7 @@ parameter_overrides = "Environment=dev BatchExpiryHours=72 AudioPresignedTtl=900
 # Entorno de producción (despliegue posterior)
 [prod.deploy.parameters]
 stack_name         = "aru-prod"
-region             = "us-east-1"
+region             = "us-east-2"
 confirm_changeset  = true
 resolve_s3         = true
 s3_prefix          = "aru"
@@ -1224,7 +1224,7 @@ Ver `specs/requirements.md` §8 para la lista completa. Las que afectan directam
 
 | ID | Decisión | Impacto técnico |
 |----|----------|----------------|
-| DP-1 | Node.js 26.x (`nodejs26.x`) — Active LTS desde oct 2026. Validar disponibilidad en us-east-1 y compatibilidad de herramientas de build. | `template.yaml`, herramientas de build |
+| DP-1 | Node.js 26.x (`nodejs26.x`) — Active LTS desde oct 2026. Validar disponibilidad en us-east-2 y compatibilidad de herramientas de build. | `template.yaml`, herramientas de build |
 | DP-3 | N_objetivo=3, N_máx=5, α=1 — confirmar | Variable de entorno `N_MAX`, lógica de selección |
 | DP-5 | Umbral verificación ≥18/20 — confirmar | `lib/verification.ts` |
 | DP-6 | Duración reserva auditoría = 10 min — confirmar | Lambda `reviews`, campo `en_revision_hasta` |

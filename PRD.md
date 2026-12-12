@@ -331,7 +331,7 @@ Requiere Amazon SES u otro servicio de correo. Fuera del presupuesto de USD 20 e
 
 ## 13. Arquitectura general
 
-Aru sigue una arquitectura serverless en AWS, desplegada en la cuenta «Paper A Dev» en la región **us-east-1 (Norte de Virginia)**. La escala es automática, no hay servidores que administrar y el costo sigue el uso real.
+Aru sigue una arquitectura serverless en AWS, desplegada en la cuenta «Paper A Dev» en la región **us-east-2 (Norte de Virginia)**. La escala es automática, no hay servidores que administrar y el costo sigue el uso real.
 
 | Componente | Servicio AWS | Responsabilidad |
 |------------|-------------|-----------------|
@@ -346,7 +346,7 @@ Aru sigue una arquitectura serverless en AWS, desplegada en la cuenta «Paper A 
 | Infraestructura | AWS SAM | Define y despliega todos los recursos del backend desde el repositorio. |
 | Monitoreo y costos | AWS Budgets + CloudWatch | Alertas de presupuesto y de errores en Lambdas. |
 
-> **Runtime:** Node.js 26.x (`nodejs26.x`). Lanzado en mayo de 2026 y Active LTS desde octubre de 2026. Disponible en AWS Lambda. El repositorio actualmente usa `nodejs22.x` y deberá actualizarse. *(DP-1: SC valida disponibilidad en us-east-1 y compatibilidad de herramientas.)*
+> **Runtime:** Node.js 26.x (`nodejs26.x`). Lanzado en mayo de 2026 y Active LTS desde octubre de 2026. Disponible en AWS Lambda. El repositorio actualmente usa `nodejs22.x` y deberá actualizarse. *(DP-1: SC valida disponibilidad en us-east-2 y compatibilidad de herramientas.)*
 
 ---
 
@@ -388,7 +388,7 @@ Ver `specs/design.md` para definición completa de campos, índices y patrones d
 - **Conectividad:** guardado correcto en conexión 3G. Reintentos automáticos y visibles para el usuario.
 - **Rendimiento:** carga inicial < 3 s en 4G. Avance entre tarjetas (sin contar subida de audio) < 1 s.
 - **Seguridad:** HTTPS en todo el sitio. Bucket S3 privado. Presigned URLs de audio con TTL ≤ 15 minutos. Presigned URL de descarga de exportaciones: excepción de TTL de 1 hora. Validación de grupo en cada Lambda. Ninguna clave de acceso AWS en el repositorio.
-- **Costos:** alertas en AWS Budgets a USD 15 (temprana) y USD 19 (crítica). DynamoDB en modo bajo demanda. Todos los recursos en us-east-1.
+- **Costos:** alertas en AWS Budgets a USD 15 (temprana) y USD 19 (crítica). DynamoDB en modo bajo demanda. Todos los recursos en us-east-2.
 - **Idioma y codificación:** interfaz en español. Textos en UTF-8 NFC para preservar ä, ï, ü y apóstrofos.
 - **Accesibilidad:** contraste nivel AA. Etiquetas ARIA en todos los controles de audio.
 - **Infraestructura:** toda la infraestructura del backend definida con AWS SAM. El frontend se despliega por separado en Amplify Hosting.

@@ -254,6 +254,18 @@ Como **Administrador**:
 
 Si todo eso funciona, el despliegue está completo (criterio de T7.3).
 
+### 6.1 Cómo interpretar las alarmas de CloudWatch
+
+En **CloudWatch → Alarmas**, las alarmas del stack aparecen con el prefijo `aru-dev-`:
+
+| Alarma | Qué significa |
+|---|---|
+| `*FunctionErrorsAlarm` | Tasa de errores de una Lambda > 5 % en 5 minutos. Revisa **CloudWatch Logs** de esa función. |
+| `ExportFunctionDurationAlarm` | `ExportFunction` superó 240 s. Revisa el tamaño de la exportación, los logs y el estado del job. |
+| `AruHttpApi5xxAlarm` | El HTTP API devolvió errores 5XX. Revisa los logs de las Lambdas y los accesos a API Gateway. |
+
+Los logs se conservan **7 días**. La alarma de Budgets se configura con `BudgetNotificationEmail`; confirma el correo de suscripción que envía AWS para que las alertas de USD 15 y USD 19 lleguen de verdad.
+
 ---
 
 ## 7. (Opcional) Habilitar «Continuar con Google»

@@ -2,7 +2,7 @@
 
 **Versión:** 1.4  
 **Basado en:** `PRD.md` v1.4 · `specs/requirements.md` v1.4 · `specs/design.md` v1.4  
-**Estado:** T0.1–T0.5, T1.1a, T1.1b, T1.2, T1.4, T1.6, T1.7, T1.8, T2.1–T2.5, T3.1–T3.7, T4.1, T4.2, T4.3, T5.1, T5.2, T6.1, T6.2, T6.3 y T6.4 implementadas y validadas localmente; el flujo E2E completo (colaborador, revisor, administrador, exportación) corre contra SAM Local + DynamoDB Local + LocalStack (ver «Demo local E2E» en specs/audit.md §11). T1.3 y las nuevas funcionalidades se encuentran implementadas, pendientes de despliegue para su validación end-to-end. Los bloqueos relacionados con los permisos IAM de UploadUrlFunction y el envío de correos de AWS Budgets fueron resueltos mediante decisiones del responsable del proyecto. **Región de despliegue: `us-east-1` (Norte de Virginia).** T7.1 está parcialmente completada (verificaciones locales; pendiente AWS) y T7.2 está implementada localmente (pendiente primera ejecución en GitHub y branch protection). Evidencia y detalle en `specs/audit.md` §11 y §12.
+**Estado:** T0.1–T0.5, T1.1a, T1.1b, T1.2, T1.4, T1.6, T1.7, T1.8, T2.1–T2.5, T3.1–T3.7, T4.1, T4.2, T4.3, T5.1, T5.2, T6.1, T6.2, T6.3 y T6.4 implementadas y validadas localmente. **`aru-dev` desplegado en AWS** en la cuenta de prueba `095641213920`, región `us-east-2` (Ohio): 7 tablas, bucket S3, Cognito/Google IdP, API, SQS, EventBridge, alarmas y Budgets creados; administrador creado con invitación. T1.3 queda parcial a falta de presigned POST autenticado. T7.1 completada; T7.2 implementada localmente (pendiente GitHub Actions/branch protection); T7.3 parcial (falta Cloudflare Pages, redirect Google, login real y smoke test móvil); T7.4 pendiente de la evidencia final. Evidencia y detalle en `specs/audit.md` §11, §12 y §13.
 
 **Equipo:**
 - **SC** — Sebastián Chacón: infraestructura AWS, SAM, Cognito, IAM, S3, CI/CD, monitoreo, costos, despliegue.
@@ -114,7 +114,7 @@
 
 **Criterios de aceptación:**
 - `sam validate --lint` retorna 0 errores.
-- `stack_name = "aru-dev"` (entorno de desarrollo), `region = "us-east-1"`.
+- `stack_name = "aru-dev"` (entorno de desarrollo), `region = "us-east-2"`.
 - `parameter_overrides` incluye `Environment=dev`, `BatchExpiryHours`, `AudioPresignedTtl`, `FrontendOrigin`.
 - El perfil de producción (`aru-prod`) queda separado en la sección `[prod.deploy.parameters]`.
 
@@ -138,7 +138,7 @@ La tarea incluye:
 1. Reemplazar `backend/template.yaml` con el esqueleto Aru v1.4: `Transform: AWS::Serverless-2016-10-31`, descripción, `Globals`, `Parameters` (Environment, BatchExpiryHours, AudioPresignedTtl, FrontendOrigin, NMax), `Outputs` (ApiBaseUrl, UserPoolId, UserPoolClientId, CognitoHostedUIDomain, AudioBucketName, ExportQueueUrl).
 2. El esqueleto no incluye todavía los 10 Lambdas completos. Incluye la estructura de los recursos y los placeholders necesarios para que LC pueda añadir las funciones sin modificar la estructura de Outputs ni parámetros.
 3. Crear la estructura de carpetas `backend/src/functions/` y `backend/src/lib/` vacías (sin código).
-4. Actualizar `backend/samconfig.toml` con `stack_name = "aru-dev"` para el entorno de desarrollo, `region = "us-east-1"`. El perfil de producción (`aru-prod`) se configura por separado en la sección `[prod.deploy.parameters]`.
+4. Actualizar `backend/samconfig.toml` con `stack_name = "aru-dev"` para el entorno de desarrollo, `region = "us-east-2"`. El perfil de producción (`aru-prod`) se configura por separado en la sección `[prod.deploy.parameters]`.
 5. Ejecutar `sam validate --lint` sobre el esqueleto vacío y confirmar que pasa.
 
 **Criterios de aceptación:**
@@ -164,7 +164,7 @@ La tarea incluye:
 | Prioridad | P0 — bloqueante para auth |
 | Dependencias | T0.5 |
 | Archivos | `backend/template.yaml` |
-| Estado | Implementada y validada localmente (Cognito/User Pool/dominio/client/grupos/IdP placeholder). T1.1b: `configure-google-idp.sh` creado, Client ID parametrizado y secreto leído de SSM. Login real y credenciales pendientes de despliegue. Evidencia en `specs/audit.md` §11. |
+| Estado | **Desplegada en AWS** (`aru-dev`, `us-east-2`): User Pool, dominio, App Client y grupos creados. Outputs verificados. Falta confirmar login real por correo/Google y callback con el dominio definitivo de Cloudflare. Evidencia en `specs/audit.md` §13. |
 
 **Descripción:** Añadir al template SAM: `AruUserPool`, `AruUserPoolDomain` (necesario para que `CognitoHostedUIDomain` sea un output válido), `AruUserPoolClient` (sin secret, flujo code, callbacks para dev y prod), `AdminsGroup`, `ReviewersGroup`, `CollaboratorsGroup`. El `AruGoogleIdP` se crea con placeholder; se configura después con T1.1b.
 
@@ -186,7 +186,7 @@ La tarea incluye:
 | Prioridad | P0 — bloqueante para auth |
 | Dependencias | T1.1a |
 | Archivos | `scripts/configure-google-idp.sh`, `README.md` |
-| Estado | Implementada localmente — el script y el placeholder de `AruGoogleIdP` están en el repositorio; el login real con Google y la ejecución post-deploy quedan pendientes de la cuenta AWS (DoD). |
+| Estado | **IdP Google configurado en AWS** con Client ID y secreto de SSM. Falta agregar el redirect URI de Cognito en Google Cloud y probar login Google. Evidencia en `specs/audit.md` §13. |
 
 **Descripción:** CloudFormation no soporta SSM SecureString en `ProviderDetails` de Cognito. Este script lee `/aru/google/client_secret` de SSM Parameter Store y llama a `aws cognito-idp update-identity-provider` para configurar el IdP. El secret debe estar en SSM antes de ejecutar el script. No duplicar en otra tarea.
 
@@ -209,7 +209,7 @@ La tarea incluye:
 | Prioridad | P0 — bloqueante para todo el backend |
 | Dependencias | T0.5 |
 | Archivos | `backend/template.yaml` |
-| Estado | Completada (validación local) — evidencia en `specs/audit.md` §11. Despliegue pendiente en cuenta de pruebas. |
+| Estado | **Desplegada en AWS**: 7 tablas creadas en `aru-dev`; TTL de Idempotency `ENABLED` sobre `expires_at`. Evidencia en `specs/audit.md` §13. |
 
 **Descripción:** Añadir al template SAM las 7 tablas con sus GSI exactos según `design.md` §3. `IdempotencyTable` debe tener TTL habilitado en `expires_at` (tipo N, epoch seconds). `RespuestasTable` GSI `estado_revision-timestamp-index` con proyección `ALL`; `palabra_id-timestamp-index` con proyección `INCLUDE`.
 
@@ -233,7 +233,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T0.5 |
 | Archivos | `backend/template.yaml` |
-| Estado | Implementada — pendiente de validación end-to-end (despliegue + presigned POST) en cuenta de pruebas. Evidencia en `specs/audit.md` §11. |
+| Estado | **Bucket desplegado**. Block Public Access (4/4), SSE-S3 y sin versionado verificados en AWS. Falta presigned POST autenticado desde navegador. Evidencia en `specs/audit.md` §13. |
 
 **Descripción:** `AudioBucket` con Block Public Access total, SSE-S3, sin versionado. Nombre incluye `AccountId` para unicidad global: `aru-audio-${AWS::AccountId}-${Environment}`. CORS con `AllowedMethods: [POST, GET]`, `AllowedOrigins` parametrizable por entorno (`FrontendOrigin`).
 
@@ -256,7 +256,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T1.1a |
 | Archivos | `backend/template.yaml` |
-| Estado | Implementada localmente: `AruHttpApi`, JWT authorizer, CORS y las 20 rutas de `design.md` §4 cableadas a Lambdas reales. Validación de JWT/CORS en AWS pendiente. Evidencia en `specs/audit.md` §11. |
+| Estado | **Desplegada en AWS**: 20 rutas, JWT authorizer y CORS. Verificado 401 sin token y preflight OPTIONS 204 con CORS. Falta prueba con token real. Evidencia en `specs/audit.md` §13. |
 
 **Criterios de aceptación:**
 - Sin token → 401. Con token válido → llega a la Lambda.
@@ -275,7 +275,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T1.2, T1.3 |
 | Archivos | `backend/template.yaml` |
-| Estado | Implementada localmente: 10 roles IAM con permisos explícitos y política de logs acotada; `AUDIO_BUCKET_NAME` alineado con §2.3. **Bloqueo resuelto:** por autorización del responsable, `UploadUrlFunction` recibe solo `Query` en el GSI `cognito_sub-index` de Usuarios y `GetItem` en Lotes; §8.3/PV2 actualizados. Evidencia en `specs/audit.md` §11. |
+| Estado | **10 roles desplegados** con permisos explícitos. Bloqueo de `UploadUrlFunction` resuelto y PV2/design actualizados. Falta revisión cruzada final de IAM en AWS. Evidencia en `specs/audit.md` §13. |
 
 **Descripción:** Políticas IAM individuales para cada una de las 10 Lambdas según `design.md` §8.3. `MeFunction` necesita `cognito-idp:AdminAddUserToGroup`. `ResponsesFunction` necesita `s3:GetObject` en `audios/*` para HeadObject. `UploadUrlFunction` necesita `s3:PutObject` en `audios/*` para firmar la presigned POST. Ningún rol tiene `dynamodb:*` ni `s3:*` globales.
 
@@ -297,7 +297,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T0.5 |
 | Archivos | `backend/template.yaml` |
-| Estado | Implementada y validada localmente: `ExportQueue` (VisibilityTimeout 1800 s, retención 24 h, redrive a DLQ), `ExportDLQ` y output `ExportQueueUrl`. Event Source Mapping queda para T6.2. Evidencia en `specs/audit.md` §11. |
+| Estado | **Desplegada en AWS**: ExportQueue (VisibilityTimeout 1800 s, retención 24 h, redrive maxReceiveCount 3), ExportDLQ y Event Source Mapping verificados. Evidencia en `specs/audit.md` §13. |
 
 **Descripción:** `ExportQueue` con `VisibilityTimeout: 1800` (30 minutos — mayor que el timeout de ExportFunction de 300 s, con margen para reintentos y latencia variable de SQS), retención 24 h. `ExportDLQ` con `maxReceiveCount: 3`. Output `ExportQueueUrl`. El Event Source Mapping que conecta esta cola con `ExportFunction` se define en T6.2, cuando la función exista, para evitar dependencias circulares.
 
@@ -317,7 +317,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T0.5 |
 | Archivos | `backend/template.yaml` o script de setup |
-| Estado | Implementada localmente: 10 log groups con retención 7 días, alarmas de error de las 10 Lambdas, alarma de duración de `ExportFunction`, `API-5XXError`, `BatchCleanupRule` EventBridge y Budgets USD 15/19 con `BudgetNotificationEmail` configurado al correo confirmado por el responsable. Validación en AWS pendiente. Evidencia en `specs/audit.md` §11. |
+| Estado | **Desplegada en AWS**: 12 alarmas en estado OK, EventBridge `rate(1 hour)` con target Lambda, logs 7 días y Budget COST USD 20 con notificaciones absolutas 15/19. Falta confirmar la suscripción de correo de Budgets. Evidencia en `specs/audit.md` §13. |
 
 **Criterios de aceptación:**
 - Budgets: alertas a USD 15 y USD 19 al email del equipo.
@@ -337,7 +337,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | T1.1a, T1.4 |
 | Archivos | `scripts/load-env.sh`, `README.md` |
-| Estado | Implementada y probada localmente con AWS CLI simulado: lectura de outputs, errores claros y salida a stdout sin sobrescribir archivos. Prueba contra un stack real queda pendiente. Evidencia en `specs/audit.md` §11. |
+| Estado | **Probado contra el stack real**: genera `VITE_API_BASE_URL`, `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_USER_POOL_CLIENT_ID`, `VITE_COGNITO_HOSTED_UI_DOMAIN` y `VITE_COGNITO_GOOGLE=true`. Evidencia en `specs/audit.md` §13. |
 
 **Descripción:** Script bash que lee los outputs del stack SAM y genera `plataforma_Amta/frontend/.env.local` (ruta canónica actual; actualizar si T0.1 cambia la ubicación) con las cuatro variables requeridas. No duplicar con T1.1b.
 
@@ -876,7 +876,7 @@ La tarea incluye:
 | Prioridad | P0 — antes del despliegue final |
 | Dependencias | todas las fases anteriores |
 | Archivos | `specs/audit.md` |
-| Estado | **Parcial:** IAM revisado, Gitleaks con 0 leaks y exportación local sin PII. Pendiente `get-public-access-block` y exportación de muestra en AWS. PV2/design.md corregidos para incluir `batch-cleanup`. Evidencia en `specs/audit.md` §12. |
+| Estado | **Completada.** IAM revisado sin wildcards globales, Gitleaks 0 leaks, S3 con Block Public Access 4/4 + SSE-S3 + sin versionado, exportación de muestra en AWS sin PII y checklist documentado. Evidencia en `specs/audit.md` §12 y §13. |
 
 **Descripción:** Revisar roles IAM, verificar bucket S3, verificar ausencia de secretos en el repositorio.
 
@@ -919,6 +919,7 @@ La tarea incluye:
 | Prioridad | P0 |
 | Dependencias | todas las tareas de Fases 0–6 (P0 solamente) |
 | Archivos | `README.md` |
+| Estado | **Parcial:** `aru-dev` desplegado en AWS y administrador creado con invitación. Faltan Cloudflare Pages, redirect URI de Google, prueba de login real y smoke test completo desde celular/revisor/exportación/PII/Budgets. Evidencia en `specs/audit.md` §13. |
 
 **Descripción:** Smoke test: (1) un colaborador completa un lote de **10 tarjetas** (tamaño mínimo válido) desde un celular real; (2) un revisor aprueba y rechaza muestras; (3) un administrador importa 3 frases, lanza una exportación y descarga el archivo; (4) verificar que el archivo no contiene PII; (5) verificar que el gasto en Budgets está por debajo de USD 15. El smoke test no depende de funcionalidades P1 (dashboard, historial completo). El despliegue no es bloqueado por tareas P1 no completadas.
 
@@ -927,7 +928,7 @@ La tarea incluye:
 - Gasto en Budgets < USD 15.
 - El archivo exportado verificado manualmente no contiene PII.
 
-**DoD:** Smoke test documentado en `README.md`; stack desplegado en us-east-1.
+**DoD:** Smoke test documentado en `README.md`; stack desplegado en us-east-2.
 
 ---
 
@@ -939,6 +940,7 @@ La tarea incluye:
 | Estimación | 2 h |
 | Prioridad | P0 |
 | Dependencias | T7.3 |
+| Estado | **Pendiente**: documentación de despliegue y administración ya existe; falta cerrar con la evidencia del smoke test T7.3. |
 
 **Criterios de aceptación:**
 - `README.md` incluye: configuración local, primer despliegue, scripts post-deploy, smoke test, cómo interpretar alarmas de CloudWatch.

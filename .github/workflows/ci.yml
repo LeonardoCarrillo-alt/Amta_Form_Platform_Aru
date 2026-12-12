@@ -50,10 +50,10 @@ jobs:
         run: npm test
 
       - name: Validar SAM
-        run: sam validate --lint --region us-east-1
+        run: sam validate --lint --region us-east-2
 
       - name: Build SAM
-        run: sam build --region us-east-1
+        run: sam build --region us-east-2
 
   frontend:
     name: Frontend · TypeScript · Tests · Build
