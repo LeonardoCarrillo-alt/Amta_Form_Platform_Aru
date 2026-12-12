@@ -43,7 +43,7 @@ Abrir la dirección que imprima Vite, normalmente `http://localhost:5173`. Si ca
 
 ```bash
 cd backend
-sam validate --lint
+sam validate --lint --region us-east-2
 sam build
 sam local start-api
 ```
@@ -222,7 +222,7 @@ scripts/local/stop-services.sh
 ### Limitaciones conocidas
 
 - `sam local` no valida el JWT authorizer de API Gateway; el bypass local reemplaza solo los claims.
-- No hay emulación de Cognito ni login Google.
+- No se emula Cognito. El login real con Google del entorno local es un puente de demo opcional; en producción lo hace Cognito.
 - CloudWatch, AWS Budgets y la ejecución programada de EventBridge no se emulan.
 - `batch-cleanup` se puede invocar manualmente con `sam local invoke BatchCleanupFunction --event events/batch-cleanup.json --env-vars env.local.json`.
 - El frontend incluye el flujo del colaborador y el panel de administración (dashboard, auditoría, historial, banco de frases, colaboradores y exportación); en el login local se entra con los botones Colaborador / Revisor / Administrador.
@@ -247,6 +247,7 @@ El frontend usa variables `VITE_*`. El archivo `.env.local` no se commitea.
    | `VITE_COGNITO_USER_POOL_ID` | `UserPoolId` |
    | `VITE_COGNITO_USER_POOL_CLIENT_ID` | `UserPoolClientId` |
    | `VITE_COGNITO_HOSTED_UI_DOMAIN` | `CognitoHostedUIDomain` |
+   | `VITE_COGNITO_GOOGLE` | `true` si Google está configurado |
    | `VITE_USE_MOCK_API` | `true` para usar la API simulada |
 
 3. También se puede generar el archivo directamente desde los outputs del stack con `scripts/load-env.sh`. El script solo imprime el contenido en stdout y no sobrescribe archivos por sí mismo:
@@ -257,11 +258,11 @@ El frontend usa variables `VITE_*`. El archivo `.env.local` no se commitea.
 
    Requiere AWS CLI y permisos de solo lectura sobre CloudFormation. Si el stack no existe, falta un output o fallan las credenciales, el script termina con error y no imprime contenido parcial.
 
-Mientras no haya backend desplegado, el frontend usa la API simulada si falta `VITE_API_BASE_URL` o si `VITE_USE_MOCK_API=true`.
+En el entorno local sin backend, el frontend usa la API simulada si falta `VITE_API_BASE_URL` o si `VITE_USE_MOCK_API=true`.
 
 ## Despliegue en AWS · us-east-2
 
-La región de despliegue es **us-east-2 (Ohio)**: la organización de la cuenta «Paper A Dev» (403351349608) bloquea us-east-2 y las demás regiones con una SCP; en us-east-2 están permitidos todos los servicios que usa Aru (verificado el 11-dic-2026). Guía paso a paso: [docs/despliegue.md](docs/despliegue.md). Los perfiles `aru-dev` y `aru-prod` de `backend/samconfig.toml` ya apuntan a esa región.
+La región de despliegue es **us-east-2 (Ohio)**: la organización de la cuenta «Paper A Dev» (403351349608) bloquea us-east-1 y otras regiones con una SCP; en us-east-2 están permitidos todos los servicios que usa Aru (verificado con despliegue de prueba). Guía paso a paso: [docs/despliegue.md](docs/despliegue.md). Los perfiles `aru-dev` y `aru-prod` de `backend/samconfig.toml` ya apuntan a esa región.
 
 ### 1. Guardar el Client Secret de Google en SSM
 
@@ -310,6 +311,28 @@ sam deploy --config-env default --region us-east-2 \
 - **Producción:** el frontend se publica en Cloudflare Pages; el perfil `prod` conserva `https://<proyecto>.pages.dev` como placeholder hasta tener el dominio definitivo. Guía completa: [docs/despliegue.md](docs/despliegue.md).
 - El frontend local sigue siendo el origen de desarrollo autorizado.
 
+### 4. Crear administradores y revisores
+
+La primera persona se registra desde el Hosted UI. Después se le asigna el grupo:
+
+```bash
+scripts/aws/set-role.sh correo@empresa.com Admins
+scripts/aws/set-role.sh correo@empresa.com Reviewers
+```
+
+Listar usuarios o quitar un rol:
+
+```bash
+scripts/aws/set-role.sh --listar
+scripts/aws/set-role.sh correo@empresa.com Reviewers --quitar
+```
+
+La persona debe cerrar sesión y volver a entrar para que el nuevo grupo aparezca en el token.
+
+### 5. Smoke test y alarmas
+
+El smoke test completo está en [docs/despliegue.md](docs/despliegue.md) §6: lote de 10 desde celular, revisión, importación, exportación sin PII y Budgets. La interpretación de las alarmas CloudWatch está en §6.1 del mismo documento.
+
 ## Validaciones rápidas
 
 ```bash
@@ -324,7 +347,7 @@ cd backend
 npm install
 npm test
 npm run typecheck
-sam validate --lint
+sam validate --lint --region us-east-2
 ```
 
 ## Integración continua
@@ -348,4 +371,4 @@ Para que un PR con tests fallidos **bloquee el merge**, el repositorio debe conf
 
 ## Presupuesto
 
-El equipo dispone de USD 20 en créditos de AWS. El despliegue de la plataforma en AWS queda pendiente; por ahora todas las validaciones se ejecutan en local.
+El equipo dispone de USD 20 en créditos de AWS. El backend `aru-dev` se desplegó en una cuenta AWS de prueba en `us-east-2`; el frontend queda pendiente de publicarse en Cloudflare Pages y de completar el smoke test final.

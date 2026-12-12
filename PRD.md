@@ -66,7 +66,7 @@ Aru resuelve esto con una plataforma diseñada desde cero para las necesidades d
 
 ## 4. Objetivos
 
-1. **Autenticación y consentimiento:** ingreso con Google y aceptación obligatoria del consentimiento informado antes de aportar.
+1. **Autenticación y consentimiento:** ingreso con Cognito (correo/contraseña o Google opcional) y aceptación obligatoria del consentimiento informado antes de aportar.
 2. **Traducción por tarjetas:** mostrar una palabra o frase a la vez y capturar traducción escrita, audio, variantes opcionales y comentario.
 3. **Guardado incremental:** confirmar cada tarjeta en AWS al pasar a la siguiente y retomar el lote exactamente donde quedó.
 4. **Asignación equilibrada:** repartir lotes sin repeticiones por usuario, priorizando los elementos con menos traducciones aprobadas.
@@ -111,7 +111,7 @@ Los permisos se implementan con grupos de AWS Cognito y se verifican tanto en el
 
 ### 6.3 Colaborador (`Collaborators`)
 
-- Ingresa con Google, acepta el consentimiento e indica opcionalmente su región o variante dialectal.
+- Ingresa con Cognito (correo/contraseña o Google opcional), acepta el consentimiento e indica opcionalmente su región o variante dialectal.
 - Elige el tamaño de su lote y traduce tarjeta por tarjeta.
 - Solo ve sus propios aportes y su progreso.
 - No accede a datos de otros usuarios ni al panel de administración.
@@ -125,7 +125,7 @@ Los permisos se implementan con grupos de AWS Cognito y se verifican tanto en el
 ### F1. Autenticación, consentimiento y perfil
 *Entrega: 2*
 
-- Inicio de sesión con Google mediante AWS Cognito (OAuth 2.0, Authorization Code Flow con PKCE). Cierre de sesión explícito.
+- Inicio de sesión mediante Cognito Hosted UI: correo/contraseña verificado y Google OAuth opcional (Authorization Code Flow con PKCE). Cierre de sesión explícito.
 - Pantalla de consentimiento informado obligatoria la primera vez. No se puede continuar sin aceptarlo. Se guarda la versión del texto y la fecha de aceptación.
 - Al registrarse se genera un `Speaker_UUID`. Es el único identificador que aparece en respuestas, audios y exportaciones.
 - Perfil opcional: región/variante del aymara (La Paz/Altiplano, Oruro, Potosí, Cochabamba, otra) y forma de aprendizaje del idioma.
@@ -283,7 +283,7 @@ Requiere Amazon SES u otro servicio de correo. Fuera del presupuesto de USD 20 e
 
 ### 11.1 Flujo del colaborador
 
-1. Entra a la web desde su celular o computadora e inicia sesión con Google.
+1. Entra a la web desde su celular o computadora e inicia sesión con Cognito (correo/contraseña o Google opcional).
 2. La primera vez acepta el consentimiento informado y, si quiere, indica su región y forma de aprendizaje.
 3. Si tiene un lote activo, lo retoma. Si no, elige cuántas frases quiere traducir.
 4. En cada tarjeta: lee la frase en español, escribe la traducción, graba el audio y, opcionalmente, agrega variantes y un comentario.
@@ -312,7 +312,7 @@ Requiere Amazon SES u otro servicio de correo. Fuera del presupuesto de USD 20 e
 
 | # | Pantalla | Usuario | Formatos |
 |---|----------|---------|----------|
-| 01 | Ingreso con Google | Colaborador | Móvil y escritorio |
+| 01 | Ingreso con Cognito | Colaborador | Móvil y escritorio |
 | 02 | Consentimiento informado | Colaborador | Móvil y escritorio |
 | 03 | Elegir lote / continuar lote | Colaborador | Móvil y escritorio |
 | 04 | Tarjeta de traducción (con variantes y comentario) | Colaborador | Móvil y escritorio |
@@ -336,7 +336,7 @@ Aru sigue una arquitectura serverless en AWS, desplegada en la cuenta «Paper A 
 | Componente | Servicio AWS | Responsabilidad |
 |------------|-------------|-----------------|
 | Frontend | Cloudflare Pages (DP-12) | Aloja la SPA React con HTTPS, en la cuenta de Cloudflare de Amta AI. Configurado separadamente del stack SAM. |
-| Autenticación | Amazon Cognito + Google OAuth | Login, grupos `Admins`, `Reviewers`, `Collaborators`. Hosted UI. |
+| Autenticación | Amazon Cognito (correo/contraseña + Google opcional) | Login, grupos `Admins`, `Reviewers`, `Collaborators`. Hosted UI. |
 | API | Amazon API Gateway (HTTP API) + autorizador JWT | Expone las rutas REST y valida el token en cada solicitud. |
 | Lógica | AWS Lambda (Node.js 26.x + TypeScript) | 10 funciones: me, batches, responses, upload-url, lexicon, reviews, metrics, export, users, batch-cleanup. |
 | Datos | Amazon DynamoDB (bajo demanda) | 7 tablas: Lexico_Base, Usuarios, Lotes, Asignaciones, Respuestas, Revisiones, Idempotency. |
@@ -346,7 +346,7 @@ Aru sigue una arquitectura serverless en AWS, desplegada en la cuenta «Paper A 
 | Infraestructura | AWS SAM | Define y despliega todos los recursos del backend desde el repositorio. |
 | Monitoreo y costos | AWS Budgets + CloudWatch | Alertas de presupuesto y de errores en Lambdas. |
 
-> **Runtime:** Node.js 26.x (`nodejs26.x`). Lanzado en mayo de 2026 y Active LTS desde octubre de 2026. Disponible en AWS Lambda. El repositorio actualmente usa `nodejs22.x` y deberá actualizarse. *(DP-1: SC valida disponibilidad en us-east-2 y compatibilidad de herramientas.)*
+> **Runtime:** Node.js 26.x (`nodejs26.x`). Lanzado en mayo de 2026 y Active LTS desde octubre de 2026. Disponible en AWS Lambda. El repositorio ya usa `nodejs26.x`; DP-1 está resuelto y validado en `us-east-2`.
 
 ---
 
@@ -375,7 +375,7 @@ Ver `specs/design.md` para definición completa de campos, índices y patrones d
 | Backend | AWS Lambda (Node.js 26.x + TypeScript) + AWS SAM | Funciones pequeñas por ruta. Pruebas locales con `sam local`. TypeScript comparte tipos con el frontend. |
 | Base de datos | Amazon DynamoDB | Escrituras condicionales para concurrencia. Cobro por uso. Acceso por clave muy rápido. |
 | Archivos | Amazon S3 + presigned POST | Más de 100.000 audios sin pasar por el servidor. Bucket privado con cifrado y límite de tamaño. |
-| Autenticación | Amazon Cognito + Google OAuth | Los colaboradores ya tienen cuenta de Google. Los grupos resuelven los roles sin contraseñas propias. |
+| Autenticación | Amazon Cognito (correo/contraseña + Google opcional) | Cognito gestiona las credenciales; Google es opcional. Los grupos resuelven los roles. |
 | Exportación | Amazon SQS | Procesamiento asíncrono para datasets grandes sin agotar el timeout de Lambda. |
 | Hosting | Cloudflare Pages (DP-12) | HTTPS nativo, compila desde el repositorio de GitHub en cada push a la rama configurada. La librería `aws-amplify` del frontend se usa solo para el login con Cognito, no para el alojamiento. |
 
@@ -410,7 +410,7 @@ Ver `specs/design.md` para definición completa de campos, índices y patrones d
 ## 18. Alcance incluido
 
 - Plataforma web responsive (móvil y escritorio), frontend y backend serverless en AWS.
-- Ingreso con Google, consentimiento, seudonimización y perfiles de usuario.
+- Ingreso con Cognito (correo/contraseña o Google opcional), consentimiento, seudonimización y perfiles de usuario.
 - Tarjetas de traducción con texto, audio, variantes, comentario y guardado incremental con reanudación.
 - Asignación de lotes sin repeticiones y liberación automática de reservas.
 - Panel de administración: banco de frases, auditoría, historial de revisiones, dashboard y exportación.
@@ -459,7 +459,7 @@ Ver `specs/design.md` para definición completa de campos, índices y patrones d
 
 | ID | Tema | Responsable de confirmar | Propuesta |
 |----|------|--------------------------|-----------|
-| DP-1 | Runtime Node.js — el repositorio usa `nodejs22.x`. Node.js 26.x está disponible en Lambda (Active LTS desde oct 2026). | SC | Actualizar a `nodejs26.x`. Validar compatibilidad de herramientas y dependencias antes de la Entrega 1. |
+| DP-1 | Runtime Node.js | SC | **RESUELTO:** `nodejs26.x` actualizado y validado en local y en el despliegue de prueba. |
 | DP-2 | Texto del consentimiento con remuneración voluntaria | Docente + equipo | Validar antes de la Entrega 2. |
 | DP-3 | Valores N_objetivo = 3, N_máx = 5, α = 1 | Equipo (SC, LC, JB) | Valores propuestos. Ajustar según cobertura real. |
 | DP-4 | Plazo de liberación de reservas | Equipo | 72 horas sin actividad. |
