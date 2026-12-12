@@ -171,6 +171,7 @@ function seedRevisions(responses: MockResponseRecord[]): Revision[] {
       fecha: hoursAgo(r.horas),
       categoria: undefined,
       texto_es: card.palabra_id,
+      speaker_uuid: resp.speaker_uuid,
     }
   })
 }
@@ -484,6 +485,7 @@ export function createMockAdminApi(deps: MockAdminDeps): AdminApi {
       let items = revisions(read()).sort((a, b) => b.fecha.localeCompare(a.fecha))
       if (query.respuesta_id) items = items.filter((r) => r.respuesta_id === query.respuesta_id)
       if (query.revisor_id) items = items.filter((r) => r.revisor_id === query.revisor_id)
+      if (query.colaborador_id) items = items.filter((r) => r.speaker_uuid === query.colaborador_id)
       if (query.decision) items = items.filter((r) => r.decision === query.decision)
       if (query.motivo) items = items.filter((r) => r.motivo === query.motivo)
       if (query.categoria) items = items.filter((r) => r.categoria?.toLowerCase() === query.categoria!.toLowerCase())

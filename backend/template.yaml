@@ -87,6 +87,14 @@ Globals:
         S3_PUBLIC_ENDPOINT: !Ref LocalPublicEndpoint
         SQS_ENDPOINT: !Ref LocalStackEndpoint
 
+Conditions:
+  # Google solo se activa cuando se despliega con un Client ID real
+  # (GoogleClientId=...). Mientras tanto el login usa correo y contraseña.
+  HasGoogle: !Not
+    - !Equals
+      - !Ref GoogleClientId
+      - "replace-with-google-client-id"
+
 Resources:
   # ---------------------------------------------------------------------------
   # T1.1a — Cognito: User Pool, Hosted UI, Google IdP (placeholder) y grupos
@@ -98,6 +106,25 @@ Resources:
       UserPoolName: !Sub "aru-${Environment}"
       AdminCreateUserConfig:
         AllowAdminCreateUserOnly: false
+      # Registro con correo y contraseña en el Hosted UI de Cognito
+      # (además de Google cuando HasGoogle). El correo es el usuario.
+      UsernameAttributes:
+        - email
+      UsernameConfiguration:
+        CaseSensitive: false
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireUppercase: false
+          RequireSymbols: false
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
 
   AruUserPoolDomain:
     Type: AWS::Cognito::UserPoolDomain
@@ -107,6 +134,7 @@ Resources:
 
   AruGoogleIdP:
     Type: AWS::Cognito::UserPoolIdentityProvider
+    Condition: HasGoogle
     Properties:
       ProviderName: Google
       ProviderType: Google
@@ -115,10 +143,11 @@ Resources:
         client_id: !Ref GoogleClientId
         client_secret: "replace-with-google-client-secret"
         authorize_scopes: "openid email profile"
+      AttributeMapping:
+        email: email
 
   AruUserPoolClient:
     Type: AWS::Cognito::UserPoolClient
-    DependsOn: AruGoogleIdP
     Properties:
       UserPoolId: !Ref AruUserPool
       GenerateSecret: false
@@ -133,8 +162,13 @@ Resources:
         - !Ref FrontendOrigin
       LogoutURLs:
         - !Ref FrontendOrigin
-      SupportedIdentityProviders:
-        - Google
+      # COGNITO = correo y contraseña. Google se añade con HasGoogle
+      # (el !Ref crea la dependencia con el proveedor solo si existe).
+      SupportedIdentityProviders: !If
+        - HasGoogle
+        - - COGNITO
+          - !Ref AruGoogleIdP
+        - - COGNITO
 
   AdminsGroup:
     Type: AWS::Cognito::UserPoolGroup
@@ -628,7 +662,12 @@ Resources:
                   - !GetAtt LotesTable.Arn
                   - !GetAtt UsuariosTable.Arn
               - Effect: Allow
-                Action: dynamodb:TransactWriteItems
+                # TransactWriteItems no es una acción IAM: cada Put/Update/
+                # ConditionCheck de la transacción se autoriza con su acción.
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:ConditionCheckItem
                 Resource:
                   - !GetAtt LotesTable.Arn
                   - !GetAtt UsuariosTable.Arn
@@ -675,7 +714,12 @@ Resources:
                   - !GetAtt LexicoBaseTable.Arn
                   - !GetAtt UsuariosTable.Arn
               - Effect: Allow
-                Action: dynamodb:TransactWriteItems
+                # TransactWriteItems no es una acción IAM: cada Put/Update/
+                # ConditionCheck de la transacción se autoriza con su acción.
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:ConditionCheckItem
                 Resource:
                   - !GetAtt IdempotencyTable.Arn
                   - !GetAtt RespuestasTable.Arn
@@ -847,6 +891,15 @@ Resources:
               - Effect: Allow
                 Action: sqs:SendMessage
                 Resource: !GetAtt ExportQueue.Arn
+              # Lectura de la cola por el EventSourceMapping (el rol es propio,
+              # SAM no añade SQSPollerPolicy).
+              - Effect: Allow
+                Action:
+                  - sqs:ReceiveMessage
+                  - sqs:DeleteMessage
+                  - sqs:GetQueueAttributes
+                  - sqs:ChangeMessageVisibility
+                Resource: !GetAtt ExportQueue.Arn
 
   UsersFunctionRole:
     Type: AWS::IAM::Role
@@ -903,7 +956,12 @@ Resources:
                   - !GetAtt LotesTable.Arn
                   - !GetAtt UsuariosTable.Arn
               - Effect: Allow
-                Action: dynamodb:TransactWriteItems
+                # TransactWriteItems no es una acción IAM: cada Put/Update/
+                # ConditionCheck de la transacción se autoriza con su acción.
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:ConditionCheckItem
                 Resource:
                   - !GetAtt AsignacionesTable.Arn
                   - !GetAtt LexicoBaseTable.Arn
@@ -1716,7 +1774,7 @@ Resources:
     Properties:
       Budget:
         BudgetName: !Sub "aru-${Environment}-monthly"
-        BudgetType: MONTHLY
+        BudgetType: COST
         TimeUnit: MONTHLY
         BudgetLimit:
           Amount: 20

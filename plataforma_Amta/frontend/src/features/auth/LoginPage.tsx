@@ -3,7 +3,8 @@ import { Navigate } from 'react-router-dom'
 import { AppShell } from '../../components/layout/AppShell'
 import { useAuth } from '../../hooks/useAuth'
 import { useMediaQuery } from '../../hooks/useMediaQuery'
-import { defaultAuth, type Group } from '../../services/auth'
+import { defaultAuth, type Group, type SignInOptions } from '../../services/auth'
+import { googleSignInEnabled } from '../../services/auth/cognitoAuth'
 import './AuthPages.css'
 
 const PASOS = [
@@ -19,6 +20,7 @@ const DEMO_ROLES: { label: string; groups: Group[] }[] = [
   { label: 'Administrador', groups: ['Admins', 'Reviewers'] },
 ]
 const isDemoAuth = defaultAuth?.kind === 'mock' || defaultAuth?.kind === 'local'
+const showGoogle = defaultAuth?.kind === 'cognito' && googleSignInEnabled()
 
 const GoogleIcon = () => (
   <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
@@ -34,30 +36,51 @@ export function LoginPage() {
   const [redirecting, setRedirecting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const isMobile = useMediaQuery('(max-width: 900px)')
+  // El proxy local vuelve con ?auth=error si Google rechaza o falla el intercambio.
+  const oauthError = new URLSearchParams(window.location.search).get('auth') === 'error'
 
   if (state.status === 'signedIn') return <Navigate to="/" replace />
 
-  const start = async (asGroups?: Group[]) => {
+  const start = async (asGroups?: Group[], options?: SignInOptions) => {
     setRedirecting(true)
     setError(null)
     try {
-      await signIn(asGroups)
+      await signIn(asGroups, options)
     } catch {
       setRedirecting(false)
-      setError('No pudimos abrir el inicio de sesión con Google. Inténtalo de nuevo.')
+      setError('No pudimos abrir el inicio de sesión. Inténtalo de nuevo.')
     }
   }
 
+  const disabled = redirecting || state.status === 'loading' || state.status === 'unconfigured'
+
+  // Cognito Hosted UI: registro e ingreso con correo y contraseña (y Google
+  // si el despliegue lo habilitó). No hay formularios propios de login.
   const googleButton = (
-    <button
-      type="button"
-      className="aru-btn aru-btn--secondary aru-btn--block aru-login__google"
-      onClick={() => void start()}
-      disabled={redirecting || state.status === 'loading' || state.status === 'unconfigured'}
-    >
-      <GoogleIcon />
-      {redirecting ? 'Abriendo Google…' : 'Continuar con Google'}
-    </button>
+    <div className="aru-login__actions">
+      <button
+        type="button"
+        className="aru-btn aru-btn--primary aru-btn--block"
+        onClick={() => void start()}
+        disabled={disabled}
+      >
+        {redirecting ? 'Abriendo…' : 'Ingresar o crear cuenta'}
+      </button>
+      {showGoogle && (
+        <button
+          type="button"
+          className="aru-btn aru-btn--secondary aru-btn--block aru-login__google"
+          onClick={() => void start(undefined, { provider: 'Google' })}
+          disabled={disabled}
+        >
+          <GoogleIcon />
+          Continuar con Google
+        </button>
+      )}
+      {!isDemoAuth && (
+        <p className="aru-login__hint">Con tu correo y una contraseña{showGoogle ? ', o con tu cuenta de Google' : ''}.</p>
+      )}
+    </div>
   )
 
   const alerts = (
@@ -67,9 +90,14 @@ export function LoginPage() {
           El inicio de sesión todavía no está configurado en este entorno.
         </p>
       )}
-      {(error || state.status === 'error') && (
+      {(error || oauthError || state.status === 'error') && (
         <p className="aru-alert aru-alert--error" role="alert">
-          {error ?? (state.status === 'error' ? state.message : '')}
+          {error ??
+            (oauthError
+              ? 'No pudimos completar el inicio de sesión con Google. Inténtalo de nuevo.'
+              : state.status === 'error'
+                ? state.message
+                : '')}
         </p>
       )}
     </>

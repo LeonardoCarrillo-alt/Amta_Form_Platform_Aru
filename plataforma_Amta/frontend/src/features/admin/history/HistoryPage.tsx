@@ -10,10 +10,12 @@ import './HistoryPage.css'
 
 const motivoLabel = (m?: MotivoRechazo) => MOTIVOS_RECHAZO.find((x) => x.value === m)?.label ?? '—'
 const revisorLabel = (id: string) => (id === 'SYSTEM' ? 'Sistema' : shortId(id, 'Revisor'))
+const colaboradorLabel = (id: string) => shortId(id, 'Colaborador')
 
 interface Filters {
   busqueda: string
   revisor: string
+  colaborador: string
   decision: Decision | ''
   motivo: MotivoRechazo | ''
   categoria: string
@@ -21,12 +23,22 @@ interface Filters {
   hasta: string
 }
 
-const emptyFilters: Filters = { busqueda: '', revisor: '', decision: '', motivo: '', categoria: '', desde: '', hasta: '' }
+const emptyFilters: Filters = {
+  busqueda: '',
+  revisor: '',
+  colaborador: '',
+  decision: '',
+  motivo: '',
+  categoria: '',
+  desde: '',
+  hasta: '',
+}
 
 function toQuery(f: Filters): ReviewsQuery {
   return {
     ...(f.busqueda.trim() ? { busqueda_frase: f.busqueda.trim() } : {}),
     ...(f.revisor ? { revisor_id: f.revisor } : {}),
+    ...(f.colaborador.trim() ? { colaborador_id: f.colaborador.trim() } : {}),
     ...(f.decision ? { decision: f.decision } : {}),
     ...(f.motivo ? { motivo: f.motivo } : {}),
     ...(f.categoria.trim() ? { categoria: f.categoria.trim() } : {}),
@@ -63,6 +75,7 @@ export function HistoryPage() {
     }
   }, [selected])
   const [knownRevisores, setKnownRevisores] = useState<string[]>([])
+  const [knownColaboradores, setKnownColaboradores] = useState<string[]>([])
   const [exporting, setExporting] = useState(false)
 
   const load = useCallback(
@@ -74,6 +87,9 @@ export function HistoryPage() {
         setItems((prev) => (append ? [...prev, ...page.items] : page.items))
         setNextToken(page.next_token)
         setKnownRevisores((prev) => [...new Set([...prev, ...page.items.map((r) => r.revisor_id)])])
+        setKnownColaboradores((prev) => [
+          ...new Set([...prev, ...page.items.flatMap((r) => (r.speaker_uuid ? [r.speaker_uuid] : []))]),
+        ])
       } catch (e) {
         setError(adminErrorMessage(e, 'No pudimos cargar el historial.'))
       } finally {
@@ -129,6 +145,18 @@ export function HistoryPage() {
     return [...map.entries()].sort((a, b) => b[1].aprobadas + b[1].rechazadas - (a[1].aprobadas + a[1].rechazadas))
   }, [items])
 
+  const resumenColaboradores = useMemo(() => {
+    const map = new Map<string, { aprobadas: number; rechazadas: number }>()
+    for (const r of items) {
+      if (!r.speaker_uuid) continue
+      const entry = map.get(r.speaker_uuid) ?? { aprobadas: 0, rechazadas: 0 }
+      if (r.decision === 'aprobada') entry.aprobadas++
+      else entry.rechazadas++
+      map.set(r.speaker_uuid, entry)
+    }
+    return [...map.entries()].sort((a, b) => b[1].aprobadas + b[1].rechazadas - (a[1].aprobadas + a[1].rechazadas))
+  }, [items])
+
   const exportCsv = async () => {
     if (items.length === 0 || exporting) return
     setExporting(true)
@@ -147,9 +175,9 @@ export function HistoryPage() {
         token = page.next_token
       }
 
-      const header = ['revision_id', 'respuesta_id', 'revisor', 'decision', 'motivo', 'comentario', 'estado_anterior', 'categoria', 'texto_es', 'fecha']
+      const header = ['revision_id', 'respuesta_id', 'revisor', 'colaborador', 'decision', 'motivo', 'comentario', 'estado_anterior', 'categoria', 'texto_es', 'fecha']
       const rows = todas.map((r) =>
-        [r.revision_id, r.respuesta_id, revisorLabel(r.revisor_id), r.decision, r.motivo ?? '', r.comentario ?? '', r.estado_anterior ?? '', r.categoria ?? '', r.texto_es ?? '', r.fecha]
+        [r.revision_id, r.respuesta_id, revisorLabel(r.revisor_id), r.speaker_uuid ?? '', r.decision, r.motivo ?? '', r.comentario ?? '', r.estado_anterior ?? '', r.categoria ?? '', r.texto_es ?? '', r.fecha]
           .map(csvCell)
           .join(','),
       )
@@ -219,6 +247,30 @@ export function HistoryPage() {
               </option>
             ))}
           </select>
+        </div>
+        <div className="aru-field">
+          <label className="aru-label" htmlFor="h-colaborador">
+            Colaborador
+          </label>
+          <input
+            id="h-colaborador"
+            className="aru-input"
+            value={draft.colaborador}
+            onChange={(e) => set('colaborador', e.target.value)}
+            placeholder="UUID anónimo"
+            list="h-colaborador-opciones"
+            aria-describedby="h-colaborador-aviso"
+          />
+          <datalist id="h-colaborador-opciones">
+            {knownColaboradores.map((id) => (
+              <option key={id} value={id}>
+                {colaboradorLabel(id)}
+              </option>
+            ))}
+          </datalist>
+          <p id="h-colaborador-aviso" className="aru-muted aru-history__warning">
+            Pega el UUID anónimo o haz clic en la columna «Colaborador».
+          </p>
         </div>
         <div className="aru-field">
           <label className="aru-label" htmlFor="h-decision">
@@ -308,6 +360,35 @@ export function HistoryPage() {
         </section>
       )}
 
+      {resumenColaboradores.length > 0 && (
+        <section className="aru-history__summary" aria-label="Resumen por colaborador (resultados cargados)">
+          {resumenColaboradores.map(([id, r]) => {
+            const total = r.aprobadas + r.rechazadas
+            const pct = total ? Math.round((r.aprobadas / total) * 100) : 0
+            return (
+              <div key={id} className="aru-panel aru-history__reviewer">
+                <p className="aru-history__reviewer-name">
+                  <span className="aru-admin__avatar aru-admin__avatar--small" aria-hidden="true">
+                    CO
+                  </span>
+                  <span>
+                    <strong>{colaboradorLabel(id)}</strong>
+                    <span className="aru-table__sub">{total} muestras revisadas</span>
+                  </span>
+                </p>
+                <div className="aru-bar__track" aria-hidden="true">
+                  <span className="aru-bar__fill aru-bar__fill--verde" style={{ width: `${pct}%` }} />
+                </div>
+                <p className="aru-history__counts">
+                  <span className="aru-text-ok">{r.aprobadas} aprobadas</span>
+                  <span className="aru-text-bad">{r.rechazadas} rechazadas</span>
+                </p>
+              </div>
+            )
+          })}
+        </section>
+      )}
+
       <div className={`aru-history${selected ? ' has-detail' : ''}`}>
         <section className="aru-panel" aria-labelledby="registro">
           <div className="aru-panel__row">
@@ -322,6 +403,7 @@ export function HistoryPage() {
               <thead>
                 <tr>
                   <th scope="col">Revisor</th>
+                  <th scope="col">Colaborador</th>
                   <th scope="col">Decisión</th>
                   <th scope="col">Muestra</th>
                   <th scope="col">Motivo</th>
@@ -337,6 +419,24 @@ export function HistoryPage() {
                         {revisorLabel(r.revisor_id)}
                         <span className="visually-hidden">: ver detalle de la muestra</span>
                       </button>
+                    </td>
+                    <td>
+                      {r.speaker_uuid ? (
+                        <button
+                          type="button"
+                          className="aru-link"
+                          onClick={() => {
+                            setDraft((d) => ({ ...d, colaborador: r.speaker_uuid ?? '' }))
+                            setFilters((f) => ({ ...f, colaborador: r.speaker_uuid ?? '' }))
+                            setSelected(null)
+                          }}
+                          title="Ver todas las decisiones de este colaborador"
+                        >
+                          {colaboradorLabel(r.speaker_uuid)}
+                        </button>
+                      ) : (
+                        '—'
+                      )}
                     </td>
                     <td>
                       <StatusChip value={r.decision} label={r.decision === 'aprobada' ? 'Aprobado' : 'Rechazado'} />

@@ -11,7 +11,7 @@
 
 set -euo pipefail
 
-readonly DEFAULT_REGION="us-east-1"
+readonly DEFAULT_REGION="us-east-2"
 readonly PROVIDER_NAME="Google"
 readonly SCOPES="openid email profile"
 
@@ -20,7 +20,7 @@ usage() {
 Uso: ./scripts/configure-google-idp.sh <stack-name> [region]
 
   stack-name  Stack SAM desplegado (por ejemplo, aru-dev).
-  region      Región AWS (por defecto: us-east-1).
+  region      Región AWS (por defecto: us-east-2).
 
 El client ID se lee del parámetro GoogleClientId del stack. El client secret
 se lee del parámetro SSM indicado por GoogleClientSecretParameterName
@@ -121,4 +121,4 @@ else
   echo "Identity Provider '${PROVIDER_NAME}' creado en ${user_pool_id}."
 fi
 
-echo "Google OAuth configurado. Verifica el callback del Hosted UI con el dominio de Amplify."
+echo "Google OAuth configurado. Activa VITE_COGNITO_GOOGLE=true en Cloudflare Pages y vuelve a publicar (ver docs/despliegue.md)."

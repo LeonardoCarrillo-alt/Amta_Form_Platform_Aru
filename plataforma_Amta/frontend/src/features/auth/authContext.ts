@@ -1,5 +1,5 @@
 import { createContext } from 'react'
-import type { Group } from '../../services/auth'
+import type { Group, SignInOptions } from '../../services/auth'
 import type { Me } from '../../services/types'
 
 export type AuthState =
@@ -11,7 +11,7 @@ export type AuthState =
 
 export interface AuthContextValue {
   state: AuthState
-  signIn: (asGroups?: Group[]) => Promise<void>
+  signIn: (asGroups?: Group[], options?: SignInOptions) => Promise<void>
   signOut: () => Promise<void>
   /** POST /consent con la versión vigente y marca el consentimiento como aceptado. */
   acceptConsent: () => Promise<void>

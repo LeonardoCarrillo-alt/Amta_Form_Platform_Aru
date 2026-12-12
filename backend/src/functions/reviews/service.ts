@@ -352,6 +352,7 @@ export async function crearRevision(
     fecha: now.toISOString(),
     ...(respuesta.categoria ? { categoria: respuesta.categoria } : {}),
     ...(respuesta.texto_es ? { texto_es: respuesta.texto_es } : {}),
+    ...(respuesta.speaker_uuid ? { speaker_uuid: respuesta.speaker_uuid } : {}),
   };
   await putItem({ TableName: table('revisiones'), Item: revision }, deps.client);
 
@@ -381,6 +382,7 @@ export interface ListarRevisionesParams {
   fecha_hasta?: string;
   respuesta_id?: string;
   busqueda_frase?: string;
+  colaborador_id?: string;
   limit?: number;
   next_token?: string;
 }
@@ -421,6 +423,11 @@ function filtrosRevisiones(params: ListarRevisionesParams) {
     names['#texto_es'] = 'texto_es';
     values[':frase'] = params.busqueda_frase;
     parts.push('contains(#texto_es, :frase)');
+  }
+  if (params.colaborador_id) {
+    names['#speaker_uuid'] = 'speaker_uuid';
+    values[':speaker_uuid'] = params.colaborador_id;
+    parts.push('#speaker_uuid = :speaker_uuid');
   }
   return {
     ...(parts.length > 0 ? { FilterExpression: parts.join(' AND ') } : {}),

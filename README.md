@@ -102,6 +102,8 @@ Abrir **http://127.0.0.1:8080**.
 
 El proxy publica la API bajo `/api` y el frontend local usa `VITE_API_BASE_URL=http://127.0.0.1:8080/api`. Así las rutas SPA (`/batch`, `/consent`, `/admin/*`, etc.) no chocan con las rutas de la API.
 
+La importación de léxico en Excel (`.xlsx`) funciona a través del proxy (`http://127.0.0.1:8080`): SAM Local decodifica el body como UTF-8 y corrompe los archivos binarios, así que el proxy reenvía `multipart/form-data` en base64 (cabecera `x-aru-body-encoding: base64`).
+
 Comprobación rápida:
 
 ```bash
@@ -133,7 +135,34 @@ curl http://127.0.0.1:3000/review/next -H 'x-local-groups: Reviewers'
 curl http://127.0.0.1:3000/me -H 'x-local-sub: local-user'
 ```
 
-No se usa Cognito real ni Google OAuth en local.
+Por defecto no se usa Cognito real. Opcionalmente se puede activar un login real con Google para la demo local (ver abajo).
+
+### Login real con Google (opcional, solo local)
+
+Para mostrar el login real de Google sin desplegar AWS, el proxy local implementa el flujo OAuth y guarda la sesión en una cookie HttpOnly. El backend sigue usando el bypass local (`x-local-sub`/`x-local-groups`), que el proxy inyecta a partir de la identidad de Google. **En producción el login lo hace Cognito**; este puente es exclusivo para demos locales.
+
+1. Crear un cliente OAuth en Google Cloud Console:
+   - Tipo: **Aplicación web**.
+   - Orígenes JavaScript autorizados: `http://127.0.0.1:8080` (y `http://localhost:8080` si usas ese host).
+   - URI de redirección autorizada: `http://127.0.0.1:8080/auth/google/callback` (y la variante con `localhost`).
+2. Guardar las credenciales (el secret se pide de forma oculta):
+   ```bash
+   ./scripts/local/configure-google-oauth.sh
+   ```
+   También se puede copiar la plantilla y editar el archivo a mano:
+   ```bash
+   cp scripts/local/google-oauth.example.json scripts/local/google-oauth.local.json
+   chmod 600 scripts/local/google-oauth.local.json
+   ```
+   En `admins`/`reviewers` pon los correos que deben entrar con esos roles; el resto entra como `Collaborators`. El archivo `.local.json` está en `.gitignore`.
+3. Activar el modo en `plataforma_Amta/frontend/.env.local`:
+   ```bash
+   VITE_AUTH_MODE=local-google
+   ```
+4. Reiniciar el proxy y Vite, y abrir `http://127.0.0.1:8080`.
+5. «Continuar con Google» abre la cuenta real de Google. El proxy valida el ID token, crea la sesión local y la app continúa con `/me`.
+
+Para volver a los botones de rol sin Google, quitar `VITE_AUTH_MODE` (o poner `local`) y reiniciar Vite.
 
 ### Exportación asíncrona local
 
@@ -230,9 +259,9 @@ El frontend usa variables `VITE_*`. El archivo `.env.local` no se commitea.
 
 Mientras no haya backend desplegado, el frontend usa la API simulada si falta `VITE_API_BASE_URL` o si `VITE_USE_MOCK_API=true`.
 
-## Despliegue en AWS · us-east-1
+## Despliegue en AWS · us-east-2
 
-La región definitiva del proyecto es **us-east-1 (Norte de Virginia)**. Los perfiles `aru-dev` y `aru-prod` de `backend/samconfig.toml` ya apuntan a esa región.
+La región de despliegue es **us-east-2 (Ohio)**: la organización de la cuenta «Paper A Dev» (403351349608) bloquea us-east-1 y las demás regiones con una SCP; en us-east-2 están permitidos todos los servicios que usa Aru (verificado el 11-dic-2026). Guía paso a paso: [docs/despliegue.md](docs/despliegue.md). Los perfiles `aru-dev` y `aru-prod` de `backend/samconfig.toml` ya apuntan a esa región.
 
 ### 1. Guardar el Client Secret de Google en SSM
 
@@ -244,7 +273,7 @@ aws ssm put-parameter \
   --name /aru/google/client_secret \
   --type SecureString \
   --value "$GOOGLE_CLIENT_SECRET" \
-  --region us-east-1 \
+  --region us-east-2 \
   --overwrite
 unset GOOGLE_CLIENT_SECRET
 ```
@@ -257,9 +286,9 @@ El `GoogleClientId` real no está en el repositorio y debe pasarse en el desplie
 
 ```bash
 cd backend
-sam validate --lint --region us-east-1
-sam build --region us-east-1
-sam deploy --config-env default --region us-east-1 \
+sam validate --lint --region us-east-2
+sam build --region us-east-2
+sam deploy --config-env default --region us-east-2 \
   --parameter-overrides \
     Environment=dev \
     BatchExpiryHours=72 \
@@ -273,12 +302,12 @@ sam deploy --config-env default --region us-east-1 \
 ### 3. Configurar Google OAuth y el frontend
 
 ```bash
-./scripts/configure-google-idp.sh aru-dev us-east-1
-./scripts/load-env.sh aru-dev us-east-1 > plataforma_Amta/frontend/.env.local
+./scripts/configure-google-idp.sh aru-dev us-east-2
+./scripts/load-env.sh aru-dev us-east-2 > plataforma_Amta/frontend/.env.local
 ```
 
 - **Desarrollo:** callback y logout usan `http://localhost:5173` mediante `FrontendOrigin`.
-- **Producción:** todavía falta el dominio definitivo de Amplify. Hasta definirlo, el perfil `prod` conserva `https://<amplify-domain>` como placeholder y no debe desplegarse producción con ese valor.
+- **Producción:** el frontend se publica en Cloudflare Pages; el perfil `prod` conserva `https://<proyecto>.pages.dev` como placeholder hasta tener el dominio definitivo. Guía completa: [docs/despliegue.md](docs/despliegue.md).
 - El frontend local sigue siendo el origen de desarrollo autorizado.
 
 ## Validaciones rápidas
