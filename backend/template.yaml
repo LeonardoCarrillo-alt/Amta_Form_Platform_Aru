@@ -1750,7 +1750,7 @@ Resources:
     Properties:
       Budget:
         BudgetName: !Sub "aru-${Environment}-monthly"
-        BudgetType: MONTHLY
+        BudgetType: COST
         TimeUnit: MONTHLY
         BudgetLimit:
           Amount: 20
