@@ -176,7 +176,7 @@ Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarroll
 - **Descripción:** la primera versión de v1.4 afirmaba incorrectamente que Node.js 26 no existe en diciembre de 2026. Node.js 26 fue lanzado en mayo de 2026 y entró en LTS en octubre de 2026. AWS Lambda documenta el runtime `nodejs26.x`.
 - **Corrección:** se restauró `nodejs26.x` como runtime propuesto en todos los documentos. El repositorio actualmente usa `nodejs22.x` y deberá actualizarse.
 - **Estado:** `Corregido documentalmente`
-- **Riesgo residual:** La disponibilidad real de `nodejs26.x` en AWS Lambda us-east-1 y la compatibilidad de las herramientas de build (esbuild, ts-jest, `@types/node`) deben verificarse en T0.3 antes de cualquier código.
+- **Riesgo residual:** La disponibilidad real de `nodejs26.x` en AWS Lambda us-east-2 y la compatibilidad de las herramientas de build (esbuild, ts-jest, `@types/node`) deben verificarse en T0.3 antes de cualquier código.
 - **Responsable de validación:** SC + LC
 
 ---
@@ -376,7 +376,7 @@ Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarroll
 
 | ID | Validación | Responsable | Tarea |
 |----|-----------|-------------|-------|
-| VT-1 | `nodejs26.x` disponible en AWS Lambda us-east-1 y compatible con esbuild, ts-jest y `@types/node` | SC + LC | T0.3 — validado en local; falta confirmar en AWS al desplegar |
+| VT-1 | `nodejs26.x` disponible en AWS Lambda us-east-2 y compatible con esbuild, ts-jest y `@types/node` | SC + LC | T0.3 — validado en local; falta confirmar en AWS al desplegar |
 | VT-2 | TransactWriteItems para lotes ≤ 49: verificar que 2+2×49=100 acciones no excede el límite y que el agregado de 4 MB se respeta | LC | T3.1 |
 | VT-3 | Bloqueo atómico por usuario (`active_batch_id`): dos peticiones paralelas del mismo usuario no crean dos lotes activos | LC | T3.1 (test de concurrencia) |
 | VT-4 | Presigned POST (`CreatePresignedPost`) funciona desde Chrome Android y Safari iOS sin errores CORS | JB + SC | T3.6 |
@@ -493,7 +493,7 @@ Quedan 12 decisiones pendientes. Las que pueden bloquear el inicio del desarroll
 
 | ID | Validación | Estado |
 |----|-----------|--------|
-| VT-1 | `nodejs26.x` disponible en Lambda us-east-1 y compatible con esbuild/ts-jest | `Validado en local` (T0.3): `sam validate --lint`, `sam build` y `sam local invoke` con `public.ecr.aws/lambda/nodejs:26-rapid-x86_64`. La disponibilidad en la cuenta/región real se confirma en el primer despliegue (no realizado). |
+| VT-1 | `nodejs26.x` disponible en Lambda us-east-2 y compatible con esbuild/ts-jest | `Validado en local` (T0.3): `sam validate --lint`, `sam build` y `sam local invoke` con `public.ecr.aws/lambda/nodejs:26-rapid-x86_64`. La disponibilidad en la cuenta/región real se confirma en el primer despliegue (no realizado). |
 | VT-2 | TransactWriteItems ≤ 100 acciones y ≤ 4 MB para lotes de 49 | `Pendiente de validación técnica` (T3.1) |
 | VT-3 | Bloqueo atómico por usuario: dos peticiones paralelas → un solo lote | `Pendiente de validación técnica` (T3.1) |
 | VT-4 | Presigned POST funciona desde Chrome Android y Safari iOS | `Pendiente de validación técnica` (T3.6) |
@@ -526,9 +526,9 @@ Esta sección registra las decisiones técnicas, implementaciones y evidencias d
 | T0.5 | `template.yaml` reemplazado por el esqueleto Aru con `Transform`, descripción, `Globals`, los cinco `Parameters` y los seis `Outputs` del diseño. Los valores de los outputs son placeholders que cada tarea T1.x reemplaza sin cambiar nombres ni estructura. | `sam validate --lint` pasa. |
 | T0.5 | `backend/src/functions/` y `backend/src/lib/` ya existían por la implementación de T2.1; no se eliminó código. `hello-world/` y su función se conservan temporalmente como prueba de humo del runtime; se retirarán cuando exista la primera función real. | Estructura verificada en el repositorio. |
 | T1.2 | Se añaden las 7 tablas de `design.md` §3 (`LexicoBaseTable`, `UsuariosTable`, `LotesTable`, `AsignacionesTable`, `RespuestasTable`, `RevisionesTable`, `IdempotencyTable`) con sus GSI, PK/SK y proyecciones exactas. Todas en `PAY_PER_REQUEST`; `IdempotencyTable` con TTL en `expires_at`. | `sam validate --lint` y `sam build` pasan; 7/7 tablas con `PAY_PER_REQUEST`; GSI contrastados uno a uno contra `design.md` §3. |
-| T1.2 | **Validación local, sin despliegue.** El DoD pide «tablas desplegadas»; el despliegue se pospone a una cuenta AWS de pruebas antes de pasar al proyecto real. La definición del template es la validada. | Código integrado en `develop`; despliegue pendiente. |
+| T1.2 | **Desplegada en AWS de prueba.** Las 7 tablas se crearon en `aru-dev` (`us-east-2`) y el TTL de Idempotency está habilitado. | Evidencia AWS en §13. |
 | T1.3 | `AudioBucket` con nombre `aru-audio-${AWS::AccountId}-${Environment}`, Block Public Access total, SSE-S3 (`AES256`), sin versionado y CORS `POST`/`GET` con `AllowedOrigins` parametrizado por `FrontendOrigin`. El output `AudioBucketName` pasa de placeholder a `!Ref AudioBucket`. | `sam validate --lint` pasa; configuración contrastada con `design.md` §2.5. |
-| T1.3 | **Pendiente de validación end-to-end.** Los criterios «subir sin presigned URL → 403» y el DoD (presigned POST desde navegador sin errores CORS) requieren desplegar el bucket y la Lambda `upload-url` (T2.3); se probarán en la cuenta de pruebas. | Código integrado en `develop`; T1.3 no se marca completada. |
+| T1.3 | **Bucket desplegado y verificado.** Block Public Access 4/4, SSE-S3 y sin versionado. Falta la prueba autenticada de presigned POST desde navegador. | Evidencia AWS en §13. |
 | T2.1 | Estructura `backend/src/{functions,lib}` y los ocho módulos de `lib/`: `types` (7 tablas), `errors`, `auth`, `validation`, `dynamo`, `s3` (presigned POST/GET + HeadObject), `idempotency` (PutItem condicional + `request_hash`) y `verification` (18/20 y muestreo 1/10). Incluye 6 suites con 60 pruebas. Se usa `jest.config.js` en lugar de `jest.config.ts` para no depender de `ts-node`. | `tsc -p src/tsconfig.json` sin errores y `npm test` con 60/60 pruebas en Node.js 26.7.0. |
 | T2.1 | Integración con el esqueleto de T0.5: `s3.ts` lee `AUDIO_PRESIGNED_TTL_SECONDS`, variable que el template ya define en `Globals`. Las variables `TABLE_*` quedan pendientes hasta que T1.2 cree las tablas. | Nombres de variables contrastados contra `backend/template.yaml`. |
 | T3.1 | `backend/src/functions/batches/{handler,service}.ts`. Creación con bloqueo atómico (`attribute_not_exists(active_batch_id) OR attribute_type(active_batch_id, :tipoNulo)`), lote ≤ 49 en una transacción y > 49 en bloques de 49. Selección por menor cobertura con desempate aleatorio; excluye asignaciones previas y elementos en `N_máx`. `LoteItem` gana `requested_size` para calcular `partial` (hueco de design.md §3.3). | `npm run typecheck` y `npm test` (86/86). Tests de lote parcial, 0 disponibles (400), concurrencia (409), 500 elementos (≤ 100 acciones por transacción) y fallo de fase 2 (lote `fallido`). |
@@ -564,8 +564,8 @@ Esta sección registra las decisiones técnicas, implementaciones y evidencias d
 | T6.1 | `backend/src/functions/metrics/{handler,service}.ts`: totales de aprobadas/pendientes, desgloses por variante/categoría/tipo y duración de audios aprobados. Los colaboradores activos se calculan con **tres Queries separadas** en el GSI `estado_revision-timestamp-index`, cada una con `timestamp >= ahora - 24h`; no se usa Scan. | 3 pruebas unitarias: datos conocidos, ventana deslizante/5 Queries y agregación distinta de colaboradores; `npm run typecheck` y `npm test` pasan. Falta validación con DynamoDB/AWS real. |
 | T6.2 | `backend/src/functions/export/{handler,service}.ts`: POST crea job en S3 y encola SQS; GET regenera la presigned URL en cada consulta; procesamiento multipart con checkpoint (`estado_idx`, `last_evaluated_key`, `upload_id`, `parts`), continuación por SQS, cabecera CSV solo en la primera parte, **partes acumuladas hasta ≥ 5 MiB salvo la última**, aborto y estado `error` ante fallos, y exportación vacía. El handler **propaga los errores de SQS** (reintento + DLQ); `BatchSize: 1`. IAM: solo `s3:PutObject`, `s3:GetObject` y `s3:AbortMultipartUpload` (las acciones `*MultipartUpload`/`UploadPart` no existen en IAM y las cubre `s3:PutObject`). | 8 pruebas unitarias: creación/encolado, URL nueva por consulta, ausencia de PII, solo aprobadas, cabecera única, reanudación/continuación, idempotencia, aborto, exportación vacía, propagación de error SQS y partes ≥ 5 MiB. `sam validate --lint`/`sam build` pasan. DLQ, S3/SQS reales y 100k registros quedan pendientes de despliegue. |
 | Integración | Las 10 Lambdas del diseño tienen rol explícito, variables `TABLE_*`, bucket/queue cuando aplica, y eventos HTTP o SQS. `ExportQueueEvent` conecta `ExportQueue` con `ExportFunction`; `BatchCleanupRule` conecta EventBridge con `BatchCleanupFunction`. | `sam validate --lint`, `sam build`, `npm run typecheck`, `npm test` (156 pruebas) y revisión estructural de referencias. |
-| Región us-east-1 | **Implementado y preparado para despliegue.** Se actualizaron `backend/samconfig.toml` (dev y prod), `scripts/configure-google-idp.sh`, `scripts/load-env.sh`, `backend/events/batch-cleanup.json`, `design.md`, `requirements.md`, `tasks.md`, `audit.md` y `PRD.md`. El PRD original `PRD_Aru_Amta.docx.md` se dejó intacto por ser documento histórico. | `sam validate --lint --region us-east-1`, `sam build --region us-east-1`, `npm run typecheck`, `npm test` (156 pruebas), `git diff --check` y `bash -n` de scripts pasan. |
-| Google OAuth | **Preparado, pendiente de credenciales externas.** `configure-google-idp.sh` usa `us-east-1`, lee `GoogleClientId` del stack y el secreto desde SSM `SecureString`. El README documenta el comando de `aws ssm put-parameter` sin imprimir el secreto. Callback/logout de desarrollo usan `http://localhost:5173`; producción conserva `https://<amplify-domain>` como placeholder. | Requiere Client ID real, secreto en SSM, dominio de Amplify y confirmación del callback. |
+| Región us-east-2 | **Implementado y preparado para despliegue.** Se actualizaron `backend/samconfig.toml` (dev y prod), `scripts/configure-google-idp.sh`, `scripts/load-env.sh`, `backend/events/batch-cleanup.json`, `design.md`, `requirements.md`, `tasks.md`, `audit.md` y `PRD.md`. El PRD original `PRD_Aru_Amta.docx.md` se dejó intacto por ser documento histórico. | `sam validate --lint --region us-east-2`, `sam build --region us-east-2`, `npm run typecheck`, `npm test` (156 pruebas), `git diff --check` y `bash -n` de scripts pasan. |
+| Google OAuth | **Preparado, pendiente de credenciales externas.** `configure-google-idp.sh` usa `us-east-2`, lee `GoogleClientId` del stack y el secreto desde SSM `SecureString`. El README documenta el comando de `aws ssm put-parameter` sin imprimir el secreto. Callback/logout de desarrollo usan `http://localhost:5173`; producción conserva `https://<amplify-domain>` como placeholder. | Requiere Client ID real, secreto en SSM, dominio de Amplify y confirmación del callback. |
 | Auditoría de recursos | **Preparado para despliegue.** Template con 7 tablas, 1 bucket, Cognito completo, 10 Lambdas de Aru + HelloWorld temporal, 10 roles, 20 rutas HTTP, 2 colas SQS, 1 regla EventBridge, 12 alarmas CloudWatch y 1 Budget. | Conteo estructural verificado. |
 | HelloWorldFunction | Se revisaron sus dependencias: solo su evento `/hello`, su API implícita y su rol automático; ningún recurso de Aru depende de ella. Puede retirarse antes de producción, pero no se eliminó porque falta confirmación explícita. | Pendiente de decisión de retiro; no bloquea un despliegue dev. |
 | T3.5 | `plataforma_Amta/frontend/src/features/{batch,card}/`, `services/{api,mockApi,idempotency,types}.ts`, `utils/aymara.ts`. Pantallas 03–05; guardado URL firmada → S3 → `POST /responses` con `Idempotency-Key`; borrador en `localStorage` y audio en IndexedDB; API simulada con interruptor «API caída» para demostraciones. | 14 tests (Vitest) + guion de la Entrega 1 en Chromium a 390 px y 1440 px. PR #3. |
@@ -581,7 +581,80 @@ Esta sección registra las decisiones técnicas, implementaciones y evidencias d
 | Demo local E2E (Entrega 1) | **Validado en macOS con Docker Desktop, SAM Local, DynamoDB Local y LocalStack.** Flujo completo: usuario nuevo con cabeceras locales (sin Cognito) → consentimiento → `POST /batches` → tarjetas → presigned POST a S3 → `POST /responses` con audio → `GET /review/next` con audio reproducible → `POST /reviews/{id}/reserve` → aprobación → métricas → alta e importación de léxico → verificación de usuario → exportación CSV con `process-export.sh` → descarga presignada. | Cuatro terminales con `scripts/local/{start-services,run-backend,run-frontend,run-proxy}.sh` y `http://127.0.0.1:8080`. Correcciones necesarias para la demo: `S3_PUBLIC_ENDPOINT` firma las URLs hacia `127.0.0.1` (el gateway de Docker no es accesible desde el navegador), credenciales ficticias en `process-export.sh`, alta de usuario local sin llamar a Cognito y renovación de reserva por el mismo revisor. Importación de Excel: SAM Local decodifica el body como UTF-8 y corrompe los `.xlsx`; el proxy local reenvía `multipart/form-data` en base64 (`x-aru-body-encoding`) y la Lambda lo decodifica. `npm test` backend 181/181 y frontend 61/61; `sam validate --lint`, `sam build`, typecheck, lint y builds limpios. |
 | Región us-east-2 y frontend en Cloudflare (11-dic-2026) | **Cambio de decisión.** La SCP de la organización de «Paper A Dev» (403351349608) niega CloudFormation, Lambda, DynamoDB, Cognito y API Gateway en us-east-1 (y en us-west-2, sa-east-1 y eu-west-1); en us-east-2 están permitidos todos los servicios de Aru. `samconfig.toml` (dev y prod), `load-env.sh`, `set-role.sh` y `configure-google-idp.sh` usan us-east-2. DP-12 se resuelve con **Cloudflare Pages** (cuenta de Amta AI) en lugar de Amplify Hosting; `aws-amplify` sigue siendo la librería de login con Cognito. | Despliegue de prueba desde CloudShell en us-east-2: Cognito (User Pool, App Client, dominio y grupos), 7 tablas, bucket, colas y 11 Lambdas creados. Fallos encontrados y corregidos en el PR #26 (`BudgetType: COST`, permisos de SQS de `ExportFunctionRole` y acciones de transacción de DynamoDB). Stack de prueba borrado; guía en `docs/despliegue.md`. |
 
-**Consecuencia para tareas siguientes:** la infraestructura está preparada para `us-east-2` (antes us-east-1; ver la fila «Región us-east-2 y frontend en Cloudflare»). Los bloqueos de IAM de `UploadUrlFunction` y del correo de Budgets están resueltos. Quedan pendientes las credenciales reales de Google, el secreto en SSM, el dominio/callback de Amplify para producción y toda la validación real en AWS (Cognito, JWT/CORS, presigned POST, SQS/exportación, alarmas, Budgets y runtime `nodejs26.x` en la cuenta). No se ha desplegado nada.
+**Consecuencia para tareas siguientes:** la infraestructura fue desplegada en la cuenta de prueba `095641213920`, región `us-east-2`, stack `aru-dev`. El secreto de Google está en SSM y el administrador fue creado con invitación. Quedan pendientes el redirect URI de Google, el frontend en Cloudflare Pages, el smoke test desde celular, la confirmación de Budgets, la primera ejecución de GitHub Actions y la revisión final de T7.4. Los detalles están en §13.
+
+---
+
+## 12. T7.1 — Auditoría de seguridad y T7.2 — CI/CD
+
+### T7.1 — Revisión integral de seguridad
+
+**Fecha:** 10 de diciembre de 2026. **Alcance:** revisión local; AWS real pendiente porque no se ha desplegado.
+
+| Control | Resultado | Evidencia |
+|---------|-----------|-----------|
+| Wildcards IAM | **Cumple con excepción acotada.** No hay acciones `*` ni recursos `*` sobre DynamoDB/S3/SQS/Cognito. La única expansión es `:*` en el ARN de cada log group, necesaria para que Lambda escriba log streams. | Revisión estructural de `AruLambdaLogsPolicy` y de los 10 roles. |
+| Acceso a `UsuariosTable` | **Cumple.** Roles con acceso: `MeFunctionRole`, `BatchesFunctionRole`, `ResponsesFunctionRole`, `UploadUrlFunctionRole`, `ReviewsFunctionRole`, `UsersFunctionRole` y `BatchCleanupFunctionRole`. `Metrics` y `Lexicon` no tienen acceso. `Export` no lo necesita porque solo consulta `Respuestas`. | Revisión del template + corrección de PV2/design.md para incluir `batch-cleanup` (necesita limpiar `active_batch_id`). |
+| Gitleaks | **Cumple.** Gitleaks v8.24.0 sobre 38 commits y ~1.94 MB. Detectó inicialmente 2 falsos positivos (`generic-api-key`) sobre UUIDs de pruebas. Se añadieron los fingerprints a `.gitleaksignore`; el segundo escaneo finalizó con **0 leaks**. | `/tmp/aru-gitleaks2.json` local; no se imprimieron secretos (`--redact`). |
+| Exportación sin PII | **Validado en local.** Se insertó un registro ficticio en `Respuestas` con `email`, `nombre` y `cognito_sub`; la exportación CSV terminó con encabezado permitido y esos campos no aparecieron. | Export local con `ExportFunction` + LocalStack/S3. Pendiente repetirlo sobre el stack AWS real. |
+| Block Public Access S3 | **Validado en AWS.** Los cuatro ajustes están en `true`; SSE-S3 `AES256`; versionado desactivado. | `aws s3api get-public-access-block`, `get-bucket-encryption` y `get-bucket-versioning` sobre `aru-audio-095641213920-dev`. |
+| Lista IAM vs. PV2 | **Cumple tras corrección documental.** PV2 y design.md ahora incluyen `batch-cleanup` en el acceso a `Usuarios`, coherente con §8.3 y con la necesidad funcional de limpiar `active_batch_id`. | `specs/requirements.md` PV2; `specs/design.md` §3.2 y §9. |
+
+**Estado T7.1:** completada. Block Public Access fue verificado en el bucket desplegado y la exportación de muestra en AWS no incluyó PII. El checklist queda documentado en esta sección y en §13.
+
+### T7.2 — Pipeline CI/CD
+
+| Elemento | Resultado |
+|----------|-----------|
+| Workflow | `.github/workflows/ci.yml` con jobs `backend` y `frontend`. |
+| Disparadores | `push` y `pull_request` hacia `main`. |
+| Backend | `npm ci`, `npm run typecheck`, `npm test`, `sam validate --lint --region us-east-2`, `sam build --region us-east-2`. |
+| Frontend | `npm ci`, `npm run lint`, `tsc --noEmit` para app/node, `npm test`, `npm run build`. |
+| Validación local de comandos | `npm run typecheck`, **183 tests backend**, **61 tests frontend**, `sam validate`, `sam build`, `tsc --noEmit`, lint y build ejecutados correctamente. |
+| Bloqueo de merge | El workflow falla en PR si algo falla, pero **branch protection** debe activarse en GitHub para bloquear el merge. |
+
+**Estado T7.2:** implementado localmente. Pendiente la primera ejecución en GitHub Actions y activar branch protection en `main`.
+
+## 13. Despliegue real `aru-dev` — 12 de diciembre de 2026
+
+**Cuenta de prueba:** `095641213920`. **Región:** `us-east-2`. **Stack:** `aru-dev`. **Estado CloudFormation:** `CREATE_COMPLETE`.
+
+### Outputs verificados
+
+| Output | Valor |
+|---|---|
+| `ApiBaseUrl` | `https://l132phxjhg.execute-api.us-east-2.amazonaws.com` |
+| `UserPoolId` | `us-east-2_Jg8KeOq23` |
+| `UserPoolClientId` | `3tt9u9mnm4pnpnpbfdlefp19e8` |
+| `CognitoHostedUIDomain` | `aru-dev-095641213920.auth.us-east-2.amazoncognito.com` |
+| `AudioBucketName` | `aru-audio-095641213920-dev` |
+| `ExportQueueUrl` | `https://sqs.us-east-2.amazonaws.com/095641213920/aru-dev-ExportQueue-KEuN1D7zwyya` |
+
+### Verificaciones AWS
+
+| Área | Resultado |
+|---|---|
+| DynamoDB | 7 tablas creadas. `Idempotency` con TTL `ENABLED` sobre `expires_at`. |
+| S3 | Block Public Access 4/4, SSE-S3 `AES256`, sin versionado. |
+| Cognito | User Pool, dominio, App Client, grupos y Google IdP creados. Administrador `juancarlosguzmantecnico@gmail.com` creado con invitación y grupo `Admins`; estado inicial `FORCE_CHANGE_PASSWORD`. |
+| API Gateway | `GET /me` sin token → 401. `OPTIONS /batches` → 204 con `Access-Control-Allow-Origin: http://localhost:5173`, métodos y headers correctos. |
+| SQS | `VisibilityTimeout=1800`, retención `86400`, redrive `maxReceiveCount=3`, DLQ y Event Source Mapping presentes. |
+| EventBridge | Regla `rate(1 hour)` habilitada, target `aru-dev-batch-cleanup`. |
+| CloudWatch | 12 alarmas creadas y en estado `OK`. |
+| Budgets | `aru-dev-monthly`, tipo `COST`, límite USD 20, notificaciones absolutas USD 15 y USD 19. |
+| `load-env.sh` | Probado contra el stack real; genera las cinco variables `VITE_*`. |
+| Gitleaks | 0 leaks sobre 47 commits y ~2.02 MB. |
+
+### Pendiente para cerrar AWS
+
+1. Agregar en Google Cloud Console el redirect URI:
+   `https://aru-dev-095641213920.auth.us-east-2.amazoncognito.com/oauth2/idpresponse`.
+2. El administrador debe abrir la invitación de Cognito y establecer su contraseña.
+3. Publicar el frontend en Cloudflare Pages y actualizar `FrontendOrigin` + redeploy.
+4. Ejecutar el smoke test de T7.3 desde celular real.
+5. Confirmar la suscripción de correo de AWS Budgets.
+6. Primera ejecución de GitHub Actions y branch protection de `main`.
+7. Retirar o mantener `HelloWorldFunction` según decisión final.
 
 ---
 

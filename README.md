@@ -66,7 +66,16 @@ Esta modalidad permite ejecutar frontend + API + persistencia local sin desplega
 
 ### Inicio desde cero
 
+**Antes de arrancar:** Docker Desktop/Engine debe estar abierto.
+
 ```bash
+# 0. Instalar dependencias (solo la primera vez o tras cambiar package.json)
+cd backend
+npm install
+cd ../plataforma_Amta/frontend
+npm install
+cd ../..
+
 # 1. Levanta DynamoDB Local + LocalStack, crea tablas, bucket, colas y datos semilla
 scripts/local/start-services.sh
 
@@ -79,6 +88,15 @@ scripts/local/run-frontend.sh
 # 4. Terminal 4: proxy same-origin (evita CORS)
 scripts/local/run-proxy.sh
 ```
+
+Si `plataforma_Amta/frontend/.env.local` ya existía, debe contener:
+
+```env
+VITE_API_BASE_URL=http://127.0.0.1:8080/api
+VITE_USE_MOCK_API=false
+```
+
+En la pantalla de login local aparecen los botones de prueba **Colaborador**, **Revisor** y **Administrador**. El primer acceso de un colaborador pasa por consentimiento antes de `/batch`.
 
 Abrir **http://127.0.0.1:8080**.
 
@@ -179,8 +197,8 @@ Las URLs presignadas (subida de audio, reproducción en auditoría y descarga de
 cd backend
 npm run typecheck
 npm test
-sam validate --lint --region us-east-1
-sam build --region us-east-1
+sam validate --lint --region us-east-2
+sam build --region us-east-2
 
 cd ../plataforma_Amta/frontend
 npm test
@@ -243,7 +261,7 @@ Mientras no haya backend desplegado, el frontend usa la API simulada si falta `V
 
 ## Despliegue en AWS · us-east-2
 
-La región de despliegue es **us-east-2 (Ohio)**: la organización de la cuenta «Paper A Dev» (403351349608) bloquea us-east-1 y las demás regiones con una SCP; en us-east-2 están permitidos todos los servicios que usa Aru (verificado el 11-dic-2026). Guía paso a paso: [docs/despliegue.md](docs/despliegue.md). Los perfiles `aru-dev` y `aru-prod` de `backend/samconfig.toml` ya apuntan a esa región.
+La región de despliegue es **us-east-2 (Ohio)**: la organización de la cuenta «Paper A Dev» (403351349608) bloquea us-east-2 y las demás regiones con una SCP; en us-east-2 están permitidos todos los servicios que usa Aru (verificado el 11-dic-2026). Guía paso a paso: [docs/despliegue.md](docs/despliegue.md). Los perfiles `aru-dev` y `aru-prod` de `backend/samconfig.toml` ya apuntan a esa región.
 
 ### 1. Guardar el Client Secret de Google en SSM
 
@@ -308,6 +326,15 @@ npm test
 npm run typecheck
 sam validate --lint
 ```
+
+## Integración continua
+
+El workflow `.github/workflows/ci.yml` se ejecuta en cada push y pull request hacia `main`:
+
+- Backend: `npm ci`, `npm run typecheck`, `npm test`, `sam validate --lint --region us-east-2` y `sam build --region us-east-2`.
+- Frontend: `npm ci`, `npm run lint`, `tsc --noEmit` para app/node, `npm test` y `npm run build`.
+
+Para que un PR con tests fallidos **bloquee el merge**, el repositorio debe configurar branch protection en `main` y exigir el check de CI. Esa configuración se hace en GitHub → Settings → Branches.
 
 ## Funcionalidades planificadas
 

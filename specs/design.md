@@ -3,9 +3,9 @@
 **Versión:** 1.4  
 **Versiones anteriores:** v1.3  
 **Fuente:** PRD Aru v1.4 (`PRD.md`) · `specs/requirements.md` v1.4  
-**Región:** us-east-2 (Ohio) — la organización de la cuenta «Paper A Dev» bloquea us-east-1 con una SCP (ver `docs/despliegue.md` §1.1)
-**Cuenta AWS:** Paper A Dev  
-**Runtime:** Node.js 26.x (`nodejs26.x`) — Active LTS desde octubre de 2026. Lanzado en mayo de 2026. Disponible en AWS Lambda. *(DP-1: validado en us-east-2 con el despliegue de prueba del 11-dic-2026.)*
+**Región AWS:** us-east-2 (Ohio). La organización de la cuenta Paper A Dev bloquea el uso de us-east-1 mediante una política SCP (ver docs/despliegue.md, sección 1.1).
+**Cuenta AWS:** Paper A Dev
+**Runtime:** Node.js 26.x (nodejs26.x) — Active LTS desde octubre de 2026. Lanzado en mayo de 2026 y disponible en AWS Lambda. (DP-1: disponibilidad y compatibilidad validadas en us-east-2 mediante el despliegue de prueba del 11 de diciembre de 2026).
 **Cambios respecto a v1.3:** corregido runtime propuesto a `nodejs26.x` (Active LTS); batch-cleanup usa tres Queries separadas por estado (no `IN` en PK); SQS `VisibilityTimeout` = 1800 s; corregida idempotencia de respuestas a `TransactWriteItems` atómica; corregida búsqueda por frase (campo `texto_es` desnormalizado en `Revisiones`); corregida consulta de métricas de colaboradores activos (tres Queries por estado); exportación reanudable con checkpoints; `GET /admin/export/{job_id}` genera presigned URL al momento de la consulta; corregido flujo de primer login con API Amplify v6; DP-8 marcado como deshabilitado por defecto; corregida atomicidad del cleanup (TransactWriteItems por par asignación-reserva); aclarado que `active_batch_id` se limpia al terminar la compensación, no antes.
 
 ---
@@ -80,7 +80,7 @@ Amazon SQS
 
 **Recursos SAM requeridos:**
 - `AruUserPool` — User Pool con Google como IdP externo, contraseña no requerida.
-- `AruUserPoolDomain` — dominio del Hosted UI (ej. `aru-prod-<cuenta>.auth.us-east-2.amazoncognito.com`).
+- `AruUserPoolDomain` — dominio del Hosted UI (ej. `aru-prod.auth.us-east-2.amazoncognito.com`).
 - `AruGoogleIdP` — `AWS::Cognito::UserPoolIdentityProvider` con `ProviderType: Google`.
 - `AruUserPoolClient` — sin `client_secret` (SPA pública), `AllowedOAuthFlows: code`, `CallbackURLs`, `LogoutURLs`, scopes `openid email profile`.
 - `AdminsGroup`, `ReviewersGroup`, `CollaboratorsGroup` — `AWS::Cognito::UserPoolGroup`.
@@ -279,7 +279,7 @@ repository.ts    ← acceso a DynamoDB y S3
 
 **PK:** `user_id` (S, UUID seudónimo = Speaker_UUID)
 
-**Acceso IAM:** `me`, `batches` (GetItem para `estado_cuenta`), `responses` (GetItem para `variante_dialectal`), `upload-url` (solo lectura: `Query` en el GSI `cognito_sub-index` para resolver el Speaker_UUID), `reviews`, `users`, `export`. Ver §8.3.
+**Acceso IAM:** `me`, `batches` (GetItem para `estado_cuenta`), `responses` (GetItem para `variante_dialectal`), `upload-url` (solo lectura: `Query` en el GSI `cognito_sub-index` para resolver el Speaker_UUID), `reviews`, `users`, `export` y `batch-cleanup` (UpdateItem de `active_batch_id`). Ver §8.3.
 
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
@@ -1180,7 +1180,7 @@ parameter_overrides = "Environment=prod BatchExpiryHours=72 AudioPresignedTtl=90
 | Autorización | Cada Lambda verifica grupo en `cognito:groups`. El frontend solo refuerza visualmente. |
 | Asignación de grupos | Solo `me` puede asignar `Collaborators` vía `AdminAddUserToGroup`. Los grupos superiores se asignan manualmente. |
 | Bucket S3 | Block Public Access. Presigned POST con `content-length-range` máx 10 MB. Presigned GET con TTL ≤ 15 min (auditoría) o 1 h (exportación). |
-| Tabla Usuarios | IAM: acceso restringido a `me`, `batches` (GetItem), `responses` (GetItem), `upload-url` (Query en GSI `cognito_sub-index`, solo lectura), `reviews`, `users`, `export`. |
+| Tabla Usuarios | IAM: acceso restringido a `me`, `batches` (GetItem), `responses` (GetItem), `upload-url` (Query en GSI `cognito_sub-index`, solo lectura), `reviews`, `users`, `export` y `batch-cleanup` (UpdateItem de `active_batch_id`). |
 | Validación del audio | `HeadObject` en `responses` antes de guardar. La clave S3 incluye `speaker_uuid` del token. |
 | Idempotencia | `PutItem` condicional atómico. Sin ventana de race entre Query y PutItem. |
 | Reserva de auditoría | `en_revision_por` y condición `estado_revision = "pendiente"` en el `UpdateItem` de reserva. |
@@ -1224,7 +1224,7 @@ Ver `specs/requirements.md` §8 para la lista completa. Las que afectan directam
 
 | ID | Decisión | Impacto técnico |
 |----|----------|----------------|
-| DP-1 | Node.js 26.x (`nodejs26.x`) — Active LTS desde oct 2026. Validado en us-east-2 (despliegue de prueba, 11-dic-2026). | `template.yaml`, herramientas de build |
+| DP-1 | Node.js 26.x (`nodejs26.x`) — Active LTS desde oct 2026. Validar disponibilidad en us-east-2 y compatibilidad de herramientas de build. | `template.yaml`, herramientas de build |
 | DP-3 | N_objetivo=3, N_máx=5, α=1 — confirmar | Variable de entorno `N_MAX`, lógica de selección |
 | DP-5 | Umbral verificación ≥18/20 — confirmar | `lib/verification.ts` |
 | DP-6 | Duración reserva auditoría = 10 min — confirmar | Lambda `reviews`, campo `en_revision_hasta` |

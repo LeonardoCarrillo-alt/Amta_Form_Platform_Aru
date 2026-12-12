@@ -331,7 +331,7 @@ Requiere Amazon SES u otro servicio de correo. Fuera del presupuesto de USD 20 e
 
 ## 13. Arquitectura general
 
-Aru sigue una arquitectura serverless en AWS, desplegada en la cuenta «Paper A Dev» (Amta AI) en la región **us-east-2 (Ohio)**: la organización de la cuenta bloquea us-east-1 con una política (SCP). La escala es automática, no hay servidores que administrar y el costo sigue el uso real.
+Aru sigue una arquitectura serverless en AWS, desplegada en la cuenta «Paper A Dev» (Amta AI) en la región **us-east-2 (Ohio)**: la organización de la cuenta bloquea `us-east-1` con una política (SCP). La escala es automática, no hay servidores que administrar y el costo sigue el uso real.
 
 | Componente | Servicio AWS | Responsabilidad |
 |------------|-------------|-----------------|
