@@ -22,7 +22,7 @@ Para levantarlo en tu computadora sin desplegar nada, usa [guia-entorno-local.md
 
 | Pieza | Dónde vive | Quién la publica |
 |---|---|---|
-| Backend: Lambdas, DynamoDB, S3, SQS, Cognito | Cuenta AWS «Paper A Dev» (`403351349608`), región **`us-east-2` (Ohio)**, stack `aru-dev` | El equipo, con `sam deploy` (paso 2) |
+| Backend: Lambdas, DynamoDB, S3, SQS, Cognito | Una cuenta AWS de Amta AI (por defecto «Paper A Dev», `403351349608`), región **`us-east-2` (Ohio)**, stack `aru-dev`; ver [1.1](#11-qué-cuenta-y-qué-región-usar) | El equipo, con `sam deploy` (paso 2) |
 | Frontend (`plataforma_Amta/frontend`) | Cloudflare Pages, cuenta de la empresa | La persona de la empresa (paso 3) |
 | Usuarios y roles | Cognito, dentro del backend | Se registran solos; un administrador asigna roles (paso 5) |
 
@@ -48,11 +48,38 @@ Revisor y administrador **no se eligen al registrarse**: los asigna alguien del 
 ## 1. Requisitos (quien despliega el backend)
 
 - Las mismas herramientas de la [guía local](guia-entorno-local.md#1-programas-necesarios): **Node 26**, **AWS SAM CLI**, **AWS CLI v2**, **Docker** y, en Windows, Git Bash con [sus 3 ajustes](guia-entorno-local.md#2-ajustes-únicos-para-windows).
-- **Acceso a la cuenta AWS del proyecto** («Paper A Dev», `403351349608`), con permisos para CloudFormation, Lambda, API Gateway, DynamoDB, S3, SQS, Cognito, IAM (crear roles), CloudWatch Logs, EventBridge y SSM.
+- **Acceso a una cuenta AWS de Amta AI** (ver 1.1), con permisos para CloudFormation, Lambda, API Gateway, DynamoDB, S3, SQS, Cognito, IAM (crear roles), CloudWatch Logs, EventBridge y SSM.
 
-> **Región: `us-east-2` (Ohio).** La organización de la cuenta bloquea `us-east-1` y otras regiones con una política (SCP): ahí cualquier comando responde *AccessDenied … explicit deny in a service control policy*. En `us-east-2` están permitidos todos los servicios de Aru. `samconfig.toml` y los scripts ya usan esa región.
+### 1.1 Qué cuenta y qué región usar
 
-### Conectar tu terminal a la cuenta
+**Cualquier cuenta AWS sirve**: la del proyecto «Paper A Dev» o la cuenta principal de Amta AI. **No hace falta la cuenta de ningún integrante del equipo**: quien despliega usa su propio acceso. El stack, Cognito, las tablas y los audios quedan en la cuenta donde se ejecuta `sam deploy`.
+
+**La región sí importa.** Hay que usar una región donde la cuenta permita CloudFormation, Lambda, DynamoDB, Cognito, API Gateway, S3, SQS, EventBridge, CloudWatch y SSM.
+
+| Cuenta | Región | Por qué |
+|---|---|---|
+| «Paper A Dev» (`403351349608`) | **`us-east-2` (Ohio)**, la configurada por defecto | La organización bloquea `us-east-1`, `us-west-2`, `sa-east-1` y `eu-west-1` con una política (SCP). En `us-east-2` están permitidos todos los servicios de Aru (comprobado el 11-dic-2026, con despliegue de prueba) |
+| Otra cuenta de Amta AI (por ejemplo, la principal) | La que el equipo prefiera, si está permitida (`us-east-2` funciona sin cambios) | Puede tener otras restricciones; compruébalo antes (abajo) |
+
+**Comprobar si una región está permitida** (con la terminal ya conectada, ver 1.2):
+
+```bash
+REGION=us-east-2   # o la que quieras probar
+aws cloudformation describe-stacks --region $REGION > /dev/null && echo "CloudFormation OK"
+aws lambda list-functions --region $REGION --max-items 1 > /dev/null && echo "Lambda OK"
+aws cognito-idp list-user-pools --region $REGION --max-results 1 > /dev/null && echo "Cognito OK"
+aws dynamodb list-tables --region $REGION --max-items 1 > /dev/null && echo "DynamoDB OK"
+```
+
+Si alguno responde *explicit deny in a service control policy*, esa región está bloqueada en esa cuenta.
+
+**Para usar otra región que no sea `us-east-2`:**
+
+1. En `backend/samconfig.toml`, cambia `region = "us-east-2"` en `[default.deploy.parameters]` (y en `[prod.deploy.parameters]` si se usa).
+2. Antes de usar los scripts, exporta la región en la terminal: `export AWS_REGION=<región>`. `load-env.sh`, `set-role.sh` y `configure-google-idp.sh` usan `us-east-2` si no se indica otra.
+3. En los comandos de esta guía, reemplaza `us-east-2` por tu región.
+
+### 1.2 Conectar tu terminal a la cuenta
 
 Los comandos se escriben en **Git Bash** (la terminal de VS Code), **no** en la consola web de AWS.
 
@@ -76,7 +103,7 @@ aws configure
 **Comprueba** que estás en la cuenta correcta:
 
 ```bash
-aws sts get-caller-identity   # "Account" debe ser 403351349608
+aws sts get-caller-identity   # "Account" debe ser la cuenta donde vas a desplegar (Paper A Dev = 403351349608)
 ```
 
 ---
@@ -271,7 +298,8 @@ Si una persona usa Google y también se registró con correo, son dos cuentas en
 | Cloudflare: el build falla | Carpeta raíz o comando mal configurados | Root `plataforma_Amta/frontend`, comando `npm run build`, salida `dist`, `NODE_VERSION=22` |
 | Cloudflare: la página dice que el inicio de sesión no está configurado | Faltan variables `VITE_COGNITO_*` | Agrégalas y **Retry deployment** |
 | La página de Cognito está en inglés | El Hosted UI clásico no se traduce | Esperado; opcionalmente activar *Managed login* en Cognito y personalizarlo |
-| `sam deploy` falla con *explicit deny in a service control policy* | Estás desplegando en una región bloqueada | Usa `us-east-2` (ya está en `samconfig.toml`; no pases `--region us-east-1`) |
+| `sam deploy` dice que el stack está en `ROLLBACK_COMPLETE` | Un despliegue anterior falló y quedó el stack vacío | `sam delete --stack-name aru-dev --region us-east-2 --no-prompts` y vuelve a desplegar |
+| `sam deploy` falla con *explicit deny in a service control policy* | La región está bloqueada en esa cuenta | En «Paper A Dev», usa `us-east-2` (ya está en `samconfig.toml`; no pases `--region us-east-1`). En otra cuenta, comprueba la región como en 1.1 |
 | `sam deploy` falla con *not authorized to perform* (sin SCP) | A tu usuario le falta un permiso | El error dice qué acción falta; pídesela al docente o administrador de la cuenta |
 | `Unable to locate credentials` o `ExpiredToken` | La terminal no tiene sesión de AWS o expiró | Repite `aws login --region us-east-2` (o `aws configure`) |
 
