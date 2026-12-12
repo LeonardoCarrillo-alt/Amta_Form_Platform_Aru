@@ -7,5 +7,5 @@ interface ImportMetaEnv {
   readonly VITE_COGNITO_HOSTED_UI_DOMAIN?: string
   readonly VITE_COGNITO_REDIRECT_URL?: string
   readonly VITE_USE_MOCK_API?: string
-  readonly VITE_AUTH_MODE?: 'local' | 'cognito'
+  readonly VITE_AUTH_MODE?: 'local' | 'local-google' | 'cognito'
 }

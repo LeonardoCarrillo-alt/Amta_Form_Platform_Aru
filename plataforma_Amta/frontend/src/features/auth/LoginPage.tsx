@@ -34,6 +34,8 @@ export function LoginPage() {
   const [redirecting, setRedirecting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const isMobile = useMediaQuery('(max-width: 900px)')
+  // El proxy local vuelve con ?auth=error si Google rechaza o falla el intercambio.
+  const oauthError = new URLSearchParams(window.location.search).get('auth') === 'error'
 
   if (state.status === 'signedIn') return <Navigate to="/" replace />
 
@@ -67,9 +69,14 @@ export function LoginPage() {
           El inicio de sesión todavía no está configurado en este entorno.
         </p>
       )}
-      {(error || state.status === 'error') && (
+      {(error || oauthError || state.status === 'error') && (
         <p className="aru-alert aru-alert--error" role="alert">
-          {error ?? (state.status === 'error' ? state.message : '')}
+          {error ??
+            (oauthError
+              ? 'No pudimos completar el inicio de sesión con Google. Inténtalo de nuevo.'
+              : state.status === 'error'
+                ? state.message
+                : '')}
         </p>
       )}
     </>
