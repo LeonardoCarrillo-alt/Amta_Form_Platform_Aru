@@ -279,7 +279,7 @@ repository.ts    ← acceso a DynamoDB y S3
 
 **PK:** `user_id` (S, UUID seudónimo = Speaker_UUID)
 
-**Acceso IAM:** `me`, `batches` (GetItem para `estado_cuenta`), `responses` (GetItem para `variante_dialectal`), `upload-url` (solo lectura: `Query` en el GSI `cognito_sub-index` para resolver el Speaker_UUID), `reviews`, `users`, `export`. Ver §8.3.
+**Acceso IAM:** `me`, `batches` (GetItem para `estado_cuenta`), `responses` (GetItem para `variante_dialectal`), `upload-url` (solo lectura: `Query` en el GSI `cognito_sub-index` para resolver el Speaker_UUID), `reviews`, `users`, `export` y `batch-cleanup` (UpdateItem de `active_batch_id`). Ver §8.3.
 
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
@@ -1180,7 +1180,7 @@ parameter_overrides = "Environment=prod BatchExpiryHours=72 AudioPresignedTtl=90
 | Autorización | Cada Lambda verifica grupo en `cognito:groups`. El frontend solo refuerza visualmente. |
 | Asignación de grupos | Solo `me` puede asignar `Collaborators` vía `AdminAddUserToGroup`. Los grupos superiores se asignan manualmente. |
 | Bucket S3 | Block Public Access. Presigned POST con `content-length-range` máx 10 MB. Presigned GET con TTL ≤ 15 min (auditoría) o 1 h (exportación). |
-| Tabla Usuarios | IAM: acceso restringido a `me`, `batches` (GetItem), `responses` (GetItem), `upload-url` (Query en GSI `cognito_sub-index`, solo lectura), `reviews`, `users`, `export`. |
+| Tabla Usuarios | IAM: acceso restringido a `me`, `batches` (GetItem), `responses` (GetItem), `upload-url` (Query en GSI `cognito_sub-index`, solo lectura), `reviews`, `users`, `export` y `batch-cleanup` (UpdateItem de `active_batch_id`). |
 | Validación del audio | `HeadObject` en `responses` antes de guardar. La clave S3 incluye `speaker_uuid` del token. |
 | Idempotencia | `PutItem` condicional atómico. Sin ventana de race entre Query y PutItem. |
 | Reserva de auditoría | `en_revision_por` y condición `estado_revision = "pendiente"` en el `UpdateItem` de reserva. |

@@ -2,7 +2,7 @@
 
 **Versión:** 1.4  
 **Basado en:** `PRD.md` v1.4 · `specs/requirements.md` v1.4 · `specs/design.md` v1.4  
-**Estado:** T0.1–T0.5, T1.1a, T1.1b, T1.2, T1.4, T1.6, T1.7, T1.8, T2.1–T2.5, T3.1–T3.7, T4.1, T4.2, T4.3, T5.1, T5.2, T6.1, T6.2, T6.3 y T6.4 implementadas y validadas localmente; el flujo E2E completo (colaborador, revisor, administrador, exportación) corre contra SAM Local + DynamoDB Local + LocalStack (ver «Demo local E2E» en specs/audit.md §11). T1.3 y las nuevas funcionalidades se encuentran implementadas, pendientes de despliegue para su validación end-to-end. Los bloqueos relacionados con los permisos IAM de UploadUrlFunction y el envío de correos de AWS Budgets fueron resueltos mediante decisiones del responsable del proyecto. **Región de despliegue: `us-east-1` (Norte de Virginia).** Evidencia y detalle de los avances en specs/audit.md, sección 11.
+**Estado:** T0.1–T0.5, T1.1a, T1.1b, T1.2, T1.4, T1.6, T1.7, T1.8, T2.1–T2.5, T3.1–T3.7, T4.1, T4.2, T4.3, T5.1, T5.2, T6.1, T6.2, T6.3 y T6.4 implementadas y validadas localmente; el flujo E2E completo (colaborador, revisor, administrador, exportación) corre contra SAM Local + DynamoDB Local + LocalStack (ver «Demo local E2E» en specs/audit.md §11). T1.3 y las nuevas funcionalidades se encuentran implementadas, pendientes de despliegue para su validación end-to-end. Los bloqueos relacionados con los permisos IAM de UploadUrlFunction y el envío de correos de AWS Budgets fueron resueltos mediante decisiones del responsable del proyecto. **Región de despliegue: `us-east-1` (Norte de Virginia).** T7.1 está parcialmente completada (verificaciones locales; pendiente AWS) y T7.2 está implementada localmente (pendiente primera ejecución en GitHub y branch protection). Evidencia y detalle en `specs/audit.md` §11 y §12.
 
 **Equipo:**
 - **SC** — Sebastián Chacón: infraestructura AWS, SAM, Cognito, IAM, S3, CI/CD, monitoreo, costos, despliegue.
@@ -876,6 +876,7 @@ La tarea incluye:
 | Prioridad | P0 — antes del despliegue final |
 | Dependencias | todas las fases anteriores |
 | Archivos | `specs/audit.md` |
+| Estado | **Parcial:** IAM revisado, Gitleaks con 0 leaks y exportación local sin PII. Pendiente `get-public-access-block` y exportación de muestra en AWS. PV2/design.md corregidos para incluir `batch-cleanup`. Evidencia en `specs/audit.md` §12. |
 
 **Descripción:** Revisar roles IAM, verificar bucket S3, verificar ausencia de secretos en el repositorio.
 
@@ -900,6 +901,7 @@ La tarea incluye:
 | Prioridad | P1 |
 | Dependencias | T0.5 |
 | Archivos | `.github/workflows/` o equivalente |
+| Estado | **Implementado localmente:** `.github/workflows/ci.yml` con jobs backend/frontend y los comandos exigidos. Pendiente primera ejecución en GitHub Actions y activar branch protection en `main` para bloquear merges. Evidencia en `specs/audit.md` §12. |
 
 **Criterios de aceptación:**
 - El pipeline ejecuta `sam validate`, `npm test` (backend), `tsc --noEmit` (frontend), `npm run build` en cada push a `main`.

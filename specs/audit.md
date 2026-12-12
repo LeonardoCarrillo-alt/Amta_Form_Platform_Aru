@@ -582,6 +582,38 @@ Esta sección registra las decisiones técnicas, implementaciones y evidencias d
 
 ---
 
+## 12. T7.1 — Auditoría de seguridad y T7.2 — CI/CD
+
+### T7.1 — Revisión integral de seguridad
+
+**Fecha:** 10 de diciembre de 2026. **Alcance:** revisión local; AWS real pendiente porque no se ha desplegado.
+
+| Control | Resultado | Evidencia |
+|---------|-----------|-----------|
+| Wildcards IAM | **Cumple con excepción acotada.** No hay acciones `*` ni recursos `*` sobre DynamoDB/S3/SQS/Cognito. La única expansión es `:*` en el ARN de cada log group, necesaria para que Lambda escriba log streams. | Revisión estructural de `AruLambdaLogsPolicy` y de los 10 roles. |
+| Acceso a `UsuariosTable` | **Cumple.** Roles con acceso: `MeFunctionRole`, `BatchesFunctionRole`, `ResponsesFunctionRole`, `UploadUrlFunctionRole`, `ReviewsFunctionRole`, `UsersFunctionRole` y `BatchCleanupFunctionRole`. `Metrics` y `Lexicon` no tienen acceso. `Export` no lo necesita porque solo consulta `Respuestas`. | Revisión del template + corrección de PV2/design.md para incluir `batch-cleanup` (necesita limpiar `active_batch_id`). |
+| Gitleaks | **Cumple.** Gitleaks v8.24.0 sobre 38 commits y ~1.94 MB. Detectó inicialmente 2 falsos positivos (`generic-api-key`) sobre UUIDs de pruebas. Se añadieron los fingerprints a `.gitleaksignore`; el segundo escaneo finalizó con **0 leaks**. | `/tmp/aru-gitleaks2.json` local; no se imprimieron secretos (`--redact`). |
+| Exportación sin PII | **Validado en local.** Se insertó un registro ficticio en `Respuestas` con `email`, `nombre` y `cognito_sub`; la exportación CSV terminó con encabezado permitido y esos campos no aparecieron. | Export local con `ExportFunction` + LocalStack/S3. Pendiente repetirlo sobre el stack AWS real. |
+| Block Public Access S3 | **Pendiente de AWS.** Requiere `aws s3api get-public-access-block` contra el bucket desplegado. | No se ejecutó: la restricción prohíbe desplegar/crear recursos en AWS. |
+| Lista IAM vs. PV2 | **Cumple tras corrección documental.** PV2 y design.md ahora incluyen `batch-cleanup` en el acceso a `Usuarios`, coherente con §8.3 y con la necesidad funcional de limpiar `active_batch_id`. | `specs/requirements.md` PV2; `specs/design.md` §3.2 y §9. |
+
+**Estado T7.1:** parcial. Las verificaciones locales están completas; quedan pendientes la comprobación de Block Public Access y la repetición de la exportación sin PII sobre AWS.
+
+### T7.2 — Pipeline CI/CD
+
+| Elemento | Resultado |
+|----------|-----------|
+| Workflow | `.github/workflows/ci.yml` con jobs `backend` y `frontend`. |
+| Disparadores | `push` y `pull_request` hacia `main`. |
+| Backend | `npm ci`, `npm run typecheck`, `npm test`, `sam validate --lint --region us-east-1`, `sam build --region us-east-1`. |
+| Frontend | `npm ci`, `npm run lint`, `tsc --noEmit` para app/node, `npm test`, `npm run build`. |
+| Validación local de comandos | `npm run typecheck`, **183 tests backend**, **61 tests frontend**, `sam validate`, `sam build`, `tsc --noEmit`, lint y build ejecutados correctamente. |
+| Bloqueo de merge | El workflow falla en PR si algo falla, pero **branch protection** debe activarse en GitHub para bloquear el merge. |
+
+**Estado T7.2:** implementado localmente. Pendiente la primera ejecución en GitHub Actions y activar branch protection en `main`.
+
+---
+
 | Versión | Cambios |
 |---------|---------|
 | v1.0–v1.2 | Versiones intermedias. Hallazgos A-01 a A-12. |
