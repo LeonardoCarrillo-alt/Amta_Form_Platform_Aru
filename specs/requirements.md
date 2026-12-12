@@ -3,7 +3,7 @@
 **Versión:** 1.4  
 **Versiones anteriores:** v1.3  
 **Fuente:** PRD Aru v1.4 (`PRD.md`)  
-**Región AWS:** us-east-1 (Norte de Virginia)
+**Región AWS:** us-east-2 (Ohio) — la SCP de la organización bloquea us-east-1
 **Presupuesto:** USD 20 en créditos AWS  
 **Cambios respecto a v1.3:** corregido runtime a Node.js 26.x (Active LTS); recuperada búsqueda por frase en F8; recuperado F15 completo; corregida separación P0/P1 en F9; aclarada ventana de 24 h en F11; corregido TTL de exportaciones en NF5; actualizada lista IAM en PV2.
 
@@ -262,10 +262,10 @@ Los requisitos P2 no forman parte del MVP ni de las cuatro entregas comprometida
 | NF3 | Conectividad | Una tarjeta debe poder guardarse correctamente en conexión 3G. Los reintentos son automáticos y visibles. | Prueba con throttling a 3G en Chrome DevTools. |
 | NF4 | Rendimiento | Carga inicial < 3 s en 4G. Avance entre tarjetas (sin contar subida de audio) < 1 s. | Medición con Chrome DevTools Lighthouse. |
 | NF5 | Seguridad y TTL | HTTPS en todo el sitio. Bucket S3 privado. Presigned URLs de **audio** con TTL ≤ 15 minutos. Presigned URL de **descarga de exportaciones**: excepción de TTL de **1 hora**. Validación de grupo en cada Lambda. Ninguna clave de acceso AWS en el repositorio. | `aws s3api get-public-access-block` confirma Block Public Access. `git log -S "AKIA"` sin resultados. |
-| NF6 | Costos | Alerta en AWS Budgets a USD 15 (temprana) y USD 19 (crítica). DynamoDB en modo bajo demanda. Todos los recursos en us-east-1. AWS Budgets alerta pero no bloquea automáticamente el consumo. | Alertas visibles en la consola AWS con umbral correcto. |
+| NF6 | Costos | Alerta en AWS Budgets a USD 15 (temprana) y USD 19 (crítica). DynamoDB en modo bajo demanda. Todos los recursos en us-east-2. AWS Budgets alerta pero no bloquea automáticamente el consumo. | Alertas visibles en la consola AWS con umbral correcto. |
 | NF7 | Idioma y codificación | Interfaz en español. Textos en UTF-8 NFC para preservar ä, ï, ü y apóstrofos glotalizados. | Test de inserción de caracteres especiales en la tarjeta. |
 | NF8 | Accesibilidad | Contraste nivel AA. Etiquetas ARIA en todos los controles de audio. | Reporte de axe sin errores críticos. |
-| NF9 | Infraestructura | Toda la infraestructura del backend definida con AWS SAM en un stack único. El frontend se despliega por separado en Amplify Hosting. Los outputs SAM se cargan como variables de entorno en Amplify mediante `scripts/load-env.sh`. | `sam validate --lint` retorna 0 errores. `sam deploy` exitoso en us-east-1. |
+| NF9 | Infraestructura | Toda la infraestructura del backend definida con AWS SAM en un stack único. El frontend se despliega por separado en Cloudflare Pages. Los outputs SAM se cargan como variables `VITE_*` del proyecto de Pages (generadas con `scripts/load-env.sh`). | `sam validate --lint` retorna 0 errores. `sam deploy` exitoso en us-east-2. |
 
 ---
 
@@ -331,7 +331,7 @@ Los requisitos P2 no forman parte del MVP ni de las cuatro entregas comprometida
 | DP-9 | Licencia CC-BY 4.0 o CC0 | Amta | CC-BY 4.0 propuesta | Exportación + pantalla 06 |
 | DP-10 | Nombre definitivo «Aru» | Amta + hablante aymara | Provisional | Pantalla 01, dominio Cognito |
 | DP-11 | Fecha Entrega 4 | Equipo + docente | 7 enero 2027 | Planificación |
-| DP-12 | Amplify Hosting vs S3+CloudFront | SC | Amplify (preferido) | T1.1a |
+| DP-12 | Alojamiento del frontend | Equipo + Amta AI | **RESUELTO:** Cloudflare Pages (antes: Amplify preferido) | T1.1a, T7.3 |
 | DP-13 | Tailwind CSS vs CSS modules | JB | Tailwind (preferido) | T0.1 |
 
 ---
