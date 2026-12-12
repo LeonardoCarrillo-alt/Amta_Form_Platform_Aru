@@ -139,7 +139,7 @@ VITE_API_BASE_URL=https://abc123.execute-api.us-east-2.amazonaws.com
 VITE_COGNITO_USER_POOL_ID=us-east-2_AbCdEf123
 VITE_COGNITO_USER_POOL_CLIENT_ID=1a2b3c4d5e6f7g8h9i0j
 VITE_COGNITO_HOSTED_UI_DOMAIN=aru-dev-123456789012.auth.us-east-2.amazoncognito.com
-VITE_COGNITO_GOOGLE=false
+VITE_COGNITO_GOOGLE=true   # false si Google no está configurado
 ```
 
 **Estos valores no son secretos**: van dentro de la página pública. Pásaselos a la persona que publica en Cloudflare.
@@ -175,12 +175,12 @@ En el panel de Cloudflare: **Workers & Pages → Create → Pages → Connect to
 
 | Variable | Valor |
 |---|---|
-| `NODE_VERSION` | `22` |
+| `NODE_VERSION` | `26` |
 | `VITE_API_BASE_URL` | el del paso 2 |
 | `VITE_COGNITO_USER_POOL_ID` | el del paso 2 |
 | `VITE_COGNITO_USER_POOL_CLIENT_ID` | el del paso 2 |
 | `VITE_COGNITO_HOSTED_UI_DOMAIN` | el del paso 2 |
-| `VITE_COGNITO_GOOGLE` | `false` (`true` solo cuando Google esté configurado, ver paso 7) |
+| `VITE_COGNITO_GOOGLE` | `true` si Google está configurado (`load-env.sh` lo calcula; ver paso 7) |
 | `VITE_USE_MOCK_API` | `false` |
 
 Pulsa **Save and Deploy**. Al terminar, Cloudflare da la dirección, por ejemplo **`https://aru.pages.dev`**.
@@ -307,7 +307,7 @@ Si una persona usa Google y también se registró con correo, son dos cuentas en
 | No llega el código de verificación | El correo de Cognito por defecto tiene un límite diario (~50) y puede caer en spam | Revisa spam; para muchos usuarios, configurar Amazon SES en Cognito |
 | Después de asignar el rol sigue sin ver el panel | El token guarda los roles al iniciar sesión | Cerrar sesión y volver a entrar |
 | `set-role.sh` dice que no hay usuario con ese correo | No se registró o lo hizo con otro correo | Que se registre primero; revisa con `--listar` |
-| Cloudflare: el build falla | Carpeta raíz o comando mal configurados | Root `plataforma_Amta/frontend`, comando `npm run build`, salida `dist`, `NODE_VERSION=22` |
+| Cloudflare: el build falla | Carpeta raíz o comando mal configurados | Root `plataforma_Amta/frontend`, comando `npm run build`, salida `dist`, `NODE_VERSION=26` |
 | Cloudflare: la página dice que el inicio de sesión no está configurado | Faltan variables `VITE_COGNITO_*` | Agrégalas y **Retry deployment** |
 | La página de Cognito está en inglés | El Hosted UI clásico no se traduce | Esperado; opcionalmente activar *Managed login* en Cognito y personalizarlo |
 | `sam deploy` dice que el stack está en `ROLLBACK_COMPLETE` | Un despliegue anterior falló y quedó el stack vacío | `sam delete --stack-name aru-dev --region us-east-2 --no-prompts` y vuelve a desplegar |

@@ -31,7 +31,7 @@
 
 | ID | Requisito | Reglas de negocio |
 |----|-----------|-------------------|
-| F1.1 | El sistema permite inicio de sesión exclusivamente con Google mediante AWS Cognito (Authorization Code Flow con PKCE). | Ningún usuario puede autenticarse con contraseña propia. |
+| F1.1 | El sistema permite inicio de sesión mediante Cognito Hosted UI con correo/contraseña verificado y, opcionalmente, Google OAuth (Authorization Code Flow con PKCE). | Las contraseñas se gestionan únicamente en Cognito; no hay almacenamiento propio de contraseñas. Google es opcional y se habilita por configuración. |
 | F1.2 | El sistema permite cierre de sesión explícito desde cualquier pantalla. | El cierre de sesión invalida la sesión local y redirige al Hosted UI de Cognito para logout global. |
 | F1.3 | La primera vez que un usuario accede, el sistema muestra el consentimiento informado. No puede continuar sin aceptarlo. | Si el usuario navega directamente a `/batch` sin consentimiento, es redirigido a `/consent`. |
 | F1.4 | El sistema guarda la versión del consentimiento aceptada y la fecha/hora exacta de aceptación (ISO 8601, UTC). | Si existe una nueva versión del consentimiento, el usuario debe volver a aceptarlo. |
@@ -287,7 +287,7 @@ Los requisitos P2 no forman parte del MVP ni de las cuatro entregas comprometida
 
 ### Incluye
 - Plataforma web responsive, frontend y backend serverless en AWS.
-- Ingreso con Google, consentimiento, seudonimización y perfiles.
+- Ingreso con Cognito (correo/contraseña o Google opcional), consentimiento, seudonimización y perfiles.
 - Tarjetas de traducción con texto, audio, variantes, comentario y guardado incremental con reanudación.
 - Asignación de lotes sin repeticiones y liberación automática de reservas.
 - Panel de administración: banco de frases, auditoría, historial, dashboard y exportación.
@@ -320,7 +320,7 @@ Los requisitos P2 no forman parte del MVP ni de las cuatro entregas comprometida
 
 | ID | Tema | Responsable | Propuesta | Bloquea |
 |----|------|-------------|-----------|---------|
-| DP-1 | Runtime Node.js — el repositorio usa `nodejs22.x` pero Node.js 26.x está disponible como Active LTS (lanzado mayo 2026). | SC | Actualizar `template.yaml` a `nodejs26.x`. Validar compatibilidad de esbuild, ts-jest y dependencias antes de Entrega 1. | T0.3 |
+| DP-1 | Runtime Node.js | SC | **RESUELTO:** `template.yaml` usa `nodejs26.x`; validado en local y en el despliegue de prueba. | — |
 | DP-2 | Texto del consentimiento con remuneración voluntaria | Docente | Validar antes de Entrega 2 | T1.1a |
 | DP-3 | N_objetivo=3, N_máx=5, α=1 | Equipo | Valores propuestos | T3.1 |
 | DP-4 | Plazo liberación de reservas = 72 h | Equipo | 72 horas sin actividad | T3.2 |

@@ -6,7 +6,7 @@
 
 El stack `aru-dev` también fue desplegado en una cuenta AWS de prueba, en la región `us-east-2` (Ohio). Se verificaron los recursos principales: 7 tablas DynamoDB, bucket S3, Cognito, Google IdP, API Gateway, SQS, EventBridge, alarmas CloudWatch y AWS Budgets. Se creó un administrador de prueba mediante invitación de Cognito.
 
-T1.3 y las funcionalidades pendientes de integración requieren completar las validaciones end-to-end correspondientes. T7.1 está completada. T7.2 está implementada, pendiente de la primera ejecución de GitHub Actions y de activar la protección de la rama `main`. T7.3 está parcialmente completada: faltan la publicación del frontend en Cloudflare Pages, la configuración final del redirect URI de Google, la prueba real de inicio de sesión y el smoke test desde un dispositivo móvil. T7.4 queda pendiente de incorporar la evidencia final de estas pruebas.
+T1.3 y las funcionalidades pendientes de integración requieren completar las validaciones end-to-end correspondientes. T7.1 está completada (con excepción acotada de `:*` en log streams). T7.2 está implementada, pendiente de la primera ejecución de GitHub Actions y de activar la protección de la rama `main`. T7.3 está parcialmente completada: faltan la publicación del frontend en Cloudflare Pages, la configuración final del redirect URI de Google, la prueba real de inicio de sesión y el smoke test desde un dispositivo móvil. T7.4 queda pendiente de incorporar la evidencia final de estas pruebas.
 
 Los bloqueos relacionados con los permisos IAM de `UploadUrlFunction` y las notificaciones de AWS Budgets fueron resueltos mediante decisiones del responsable del proyecto.
 
@@ -350,10 +350,10 @@ La tarea incluye:
 | Archivos | `scripts/load-env.sh`, `README.md` |
 | Estado | **Probado contra el stack real**: genera `VITE_API_BASE_URL`, `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_USER_POOL_CLIENT_ID`, `VITE_COGNITO_HOSTED_UI_DOMAIN` y `VITE_COGNITO_GOOGLE=true`. Evidencia en `specs/audit.md` §13. |
 
-**Descripción:** Script bash que lee los outputs del stack SAM y genera `plataforma_Amta/frontend/.env.local` (ruta canónica actual; actualizar si T0.1 cambia la ubicación) con las cuatro variables requeridas. No duplicar con T1.1b.
+**Descripción:** Script bash que lee los outputs del stack SAM y genera `plataforma_Amta/frontend/.env.local` (ruta canónica actual; actualizar si T0.1 cambia la ubicación) con las cinco variables requeridas. No duplicar con T1.1b.
 
 **Criterios de aceptación:**
-- `load-env.sh <stack-name>` genera `plataforma_Amta/frontend/.env.local` (ruta canónica actual del repositorio) con `VITE_API_BASE_URL`, `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_USER_POOL_CLIENT_ID`, `VITE_COGNITO_HOSTED_UI_DOMAIN`.
+- `load-env.sh <stack-name>` genera `plataforma_Amta/frontend/.env.local` (ruta canónica actual del repositorio) con `VITE_API_BASE_URL`, `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_USER_POOL_CLIENT_ID`, `VITE_COGNITO_HOSTED_UI_DOMAIN` y `VITE_COGNITO_GOOGLE`.
 - Si T0.1 cambia la ruta del frontend, actualizar el script.
 - `.env.local` está en `.gitignore`.
 
@@ -369,7 +369,7 @@ La tarea incluye:
 | Estimación | 4 h |
 | Prioridad | P0 — bloqueante para todo el backend |
 | Dependencias | T0.5 |
-| Archivos | `backend/src/`, `backend/jest.config.ts`, `backend/src/tsconfig.json` |
+| Archivos | `backend/src/`, `backend/jest.config.js`, `backend/src/tsconfig.json` |
 | Estado | Completada — evidencia en `specs/audit.md` §11. Implementada en `jest.config.js` (no `.ts`) para no depender de `ts-node`. |
 
 **Descripción:** Estructura de carpetas según `design.md` §7.1. Archivos `lib/`: `types.ts` (interfaces de las 7 tablas con todos los campos de `design.md` §3), `dynamo.ts`, `s3.ts` (presigned POST + GET + HeadObject), `auth.ts` (`requireGroup`, `requireActiveAccount`), `validation.ts` (wrapper zod), `idempotency.ts` (PutItem condicional atómico con `request_hash`), `verification.ts` (`evaluarVerificacion`), `errors.ts`. Configurar `jest.config.ts` y `tsconfig.json`.
@@ -887,7 +887,7 @@ La tarea incluye:
 | Prioridad | P0 — antes del despliegue final |
 | Dependencias | todas las fases anteriores |
 | Archivos | `specs/audit.md` |
-| Estado | **Completada.** IAM revisado sin wildcards globales, Gitleaks 0 leaks, S3 con Block Public Access 4/4 + SSE-S3 + sin versionado, exportación de muestra en AWS sin PII y checklist documentado. Evidencia en `specs/audit.md` §12 y §13. |
+| Estado | **Completada con excepción documentada.** IAM sin wildcards globales (solo `:*` acotado a cada log group para log streams), Gitleaks 0 leaks, S3 con Block Public Access 4/4 + SSE-S3 + sin versionado, exportación de muestra en AWS sin PII y checklist documentado. Evidencia en `specs/audit.md` §12 y §13. |
 
 **Descripción:** Revisar roles IAM, verificar bucket S3, verificar ausencia de secretos en el repositorio.
 

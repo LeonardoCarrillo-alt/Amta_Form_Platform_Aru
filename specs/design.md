@@ -61,7 +61,7 @@ AWS Lambda (Node.js 26.x + TypeScript)
         └── Amazon S3 (bucket privado, SSE-S3)
 
 Amazon Cognito
-   ├── User Pool + Hosted UI + Google IdP
+   ├── User Pool + Hosted UI + correo/contraseña + Google IdP opcional
    └── Grupos: Admins | Reviewers | Collaborators
 
 Amazon SQS
@@ -79,14 +79,14 @@ Amazon SQS
 **Responsable:** Sebastián Chacón
 
 **Recursos SAM requeridos:**
-- `AruUserPool` — User Pool con Google como IdP externo, contraseña no requerida.
+- `AruUserPool` — User Pool con correo/contraseña verificado y Google como IdP externo opcional (`Condition: HasGoogle`).
 - `AruUserPoolDomain` — dominio del Hosted UI (ej. `aru-prod.auth.us-east-2.amazoncognito.com`).
-- `AruGoogleIdP` — `AWS::Cognito::UserPoolIdentityProvider` con `ProviderType: Google`.
+- `AruGoogleIdP` — `AWS::Cognito::UserPoolIdentityProvider` con `ProviderType: Google`; solo se crea cuando `GoogleClientId` tiene un valor real.
 - `AruUserPoolClient` — sin `client_secret` (SPA pública), `AllowedOAuthFlows: code`, `CallbackURLs`, `LogoutURLs`, scopes `openid email profile`.
 - `AdminsGroup`, `ReviewersGroup`, `CollaboratorsGroup` — `AWS::Cognito::UserPoolGroup`.
 
 **Flujo de asignación de grupo inicial:**
-1. El usuario inicia sesión con Google por primera vez.
+1. El usuario inicia sesión por primera vez con correo/contraseña de Cognito o, si está habilitado, con Google.
 2. `GET /me` lo busca por `cognito_sub` en el GSI de `Usuarios`. Si no existe, lo crea con `grupo: "Collaborators"`.
 3. La Lambda `me` llama a `cognito-idp:AdminAddUserToGroup` para añadir al usuario al grupo `Collaborators` en Cognito.
 4. El token del usuario no incluye el grupo en la primera petición porque el `AdminAddUserToGroup` ocurre durante `GET /me`, que se ejecuta con el token inicial. Para obtener el token actualizado con el claim `cognito:groups`, el frontend llama a `fetchAuthSession({ forceRefresh: true })` (API de `@aws-amplify/auth` v6) después de recibir la respuesta de `GET /me`. Solo entonces procede a navegar a rutas que requieren el grupo. Ninguna otra ruta del backend debe permitir el acceso a un usuario que todavía no tenga el grupo `Collaborators` asignado en su token.
@@ -97,7 +97,7 @@ Amazon SQS
 - Un script post-despliegue `scripts/configure-google-idp.sh` lee el secreto de SSM y actualiza el Identity Provider usando `aws cognito-idp update-identity-provider`. Ver tarea T1.1b.
 
 **Contrato con frontend:**
-- `@aws-amplify/auth` v6: `signInWithRedirect()` → Cognito Hosted UI → Google OAuth → callback → token JWT.
+- `@aws-amplify/auth` v6: Cognito Hosted UI (correo/contraseña o Google opcional) → callback → token JWT.
 - El token incluye `cognito:groups` como claim. Se usa en cada petición a la API: `Authorization: Bearer <token>`.
 - `signOut()` invalida la sesión local y redirige al Hosted UI para logout global.
 
@@ -827,7 +827,7 @@ El procesamiento puede superar los 300 s para datasets muy grandes. Para soporta
 
 ```
 1. SPA carga desde Cloudflare Pages
-2. signInWithRedirect() → Cognito Hosted UI → Google OAuth → token JWT
+2. signInWithRedirect() → Cognito Hosted UI (correo/contraseña o Google opcional) → token JWT
 3. SPA → GET /me
       Lambda me:
         - Busca cognito_sub en GSI cognito_sub-index de Usuarios
@@ -1069,9 +1069,9 @@ backend/
 
 | Recurso SAM | Tipo AWS | Notas |
 |-------------|----------|-------|
-| `AruUserPool` | `AWS::Cognito::UserPool` | Google IdP, sin contraseña |
+| `AruUserPool` | `AWS::Cognito::UserPool` | Correo/contraseña verificado + Google IdP opcional |
 | `AruUserPoolDomain` | `AWS::Cognito::UserPoolDomain` | Dominio Hosted UI |
-| `AruGoogleIdP` | `AWS::Cognito::UserPoolIdentityProvider` | ProviderType: Google. Secret via script post-deploy. |
+| `AruGoogleIdP` | `AWS::Cognito::UserPoolIdentityProvider` | ProviderType: Google, condicional (`HasGoogle`). Secret via script post-deploy. |
 | `AruUserPoolClient` | `AWS::Cognito::UserPoolClient` | Sin secret, flujo code, callbacks definidos |
 | `AdminsGroup` / `ReviewersGroup` / `CollaboratorsGroup` | `AWS::Cognito::UserPoolGroup` | |
 | `AruHttpApi` | `AWS::Serverless::HttpApi` | JWT nativo, CORS por entorno |
@@ -1224,7 +1224,7 @@ Ver `specs/requirements.md` §8 para la lista completa. Las que afectan directam
 
 | ID | Decisión | Impacto técnico |
 |----|----------|----------------|
-| DP-1 | Node.js 26.x (`nodejs26.x`) — Active LTS desde oct 2026. Validar disponibilidad en us-east-2 y compatibilidad de herramientas de build. | `template.yaml`, herramientas de build |
+| DP-1 | **RESUELTO:** Node.js 26.x (`nodejs26.x`) validado en local y en el despliegue de prueba en us-east-2. | `template.yaml`, herramientas de build |
 | DP-3 | N_objetivo=3, N_máx=5, α=1 — confirmar | Variable de entorno `N_MAX`, lógica de selección |
 | DP-5 | Umbral verificación ≥18/20 — confirmar | `lib/verification.ts` |
 | DP-6 | Duración reserva auditoría = 10 min — confirmar | Lambda `reviews`, campo `en_revision_hasta` |
