@@ -28,7 +28,7 @@ confirm_changeset = true
 resolve_s3 = true
 s3_prefix = "aru"
 capabilities = "CAPABILITY_IAM"
-parameter_overrides = "Environment=prod BatchExpiryHours=72 AudioPresignedTtl=900 FrontendOrigin=https://<amplify-domain>"
+parameter_overrides = "Environment=prod BatchExpiryHours=72 AudioPresignedTtl=900 FrontendOrigin=https://<proyecto>.pages.dev"
 
 [default.package.parameters]
 resolve_s3 = true

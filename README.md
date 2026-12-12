@@ -262,7 +262,7 @@ sam deploy --config-env default --region us-east-1 \
 ```
 
 - **Desarrollo:** callback y logout usan `http://localhost:5173` mediante `FrontendOrigin`.
-- **Producción:** todavía falta el dominio definitivo de Amplify. Hasta definirlo, el perfil `prod` conserva `https://<amplify-domain>` como placeholder y no debe desplegarse producción con ese valor.
+- **Producción:** el frontend se publica en Cloudflare Pages; el perfil `prod` conserva `https://<proyecto>.pages.dev` como placeholder hasta tener el dominio definitivo. Guía completa: [docs/despliegue.md](docs/despliegue.md).
 - El frontend local sigue siendo el origen de desarrollo autorizado.
 
 ## Validaciones rápidas

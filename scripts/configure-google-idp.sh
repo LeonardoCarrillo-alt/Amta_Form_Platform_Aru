@@ -121,4 +121,4 @@ else
   echo "Identity Provider '${PROVIDER_NAME}' creado en ${user_pool_id}."
 fi
 
-echo "Google OAuth configurado. Verifica el callback del Hosted UI con el dominio de Amplify."
+echo "Google OAuth configurado. Activa VITE_COGNITO_GOOGLE=true en Cloudflare Pages y vuelve a publicar (ver docs/despliegue.md)."
